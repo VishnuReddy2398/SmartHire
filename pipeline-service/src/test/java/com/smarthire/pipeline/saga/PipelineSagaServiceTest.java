@@ -1,0 +1,154 @@
+package com.smarthire.pipeline.saga;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smarthire.pipeline.dto.ApplicationResponse;
+import com.smarthire.pipeline.dto.ApplyRequest;
+import com.smarthire.pipeline.entity.Application;
+import com.smarthire.pipeline.entity.ApplicationStatus;
+import com.smarthire.pipeline.entity.InboxEvent;
+import com.smarthire.pipeline.repository.ApplicationEventRepository;
+import com.smarthire.pipeline.repository.ApplicationRepository;
+import com.smarthire.pipeline.repository.InboxEventRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.Spy;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class PipelineSagaServiceTest {
+
+    @Mock
+    private ApplicationRepository applicationRepository;
+
+    @Mock
+    private ApplicationEventRepository eventRepository;
+
+    @Mock
+    private InboxEventRepository inboxRepository;
+
+    @Mock
+    private KafkaTemplate<String, String> kafkaTemplate;
+
+    @Spy
+    private ObjectMapper objectMapper = new ObjectMapper();
+
+    @InjectMocks
+    private PipelineSagaService sagaService;
+
+    @BeforeEach
+    void setUp() {
+        ReflectionTestUtils.setField(sagaService, "applicationCreatedTopic", "application.created");
+        ReflectionTestUtils.setField(sagaService, "applicationShortlistedTopic", "application.shortlisted");
+        ReflectionTestUtils.setField(sagaService, "applicationRejectedTopic", "application.rejected");
+        ReflectionTestUtils.setField(sagaService, "applicationHiredTopic", "application.hired");
+    }
+
+    @Test
+    @DisplayName("Should submit application and publish application.created Kafka event")
+    void testApplySuccess() {
+        UUID jobId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+
+        when(applicationRepository.existsByJobIdAndCandidateId(jobId, candidateId)).thenReturn(false);
+
+        UUID generatedAppId = UUID.randomUUID();
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> {
+            Application a = i.getArgument(0);
+            a.setId(generatedAppId);
+            return a;
+        });
+
+        ApplicationResponse response = sagaService.applyForJob(new ApplyRequest(jobId, companyId), candidateId);
+
+        assertNotNull(response);
+        assertEquals(ApplicationStatus.APPLIED, response.status());
+        verify(eventRepository, times(1)).save(any());
+        verify(kafkaTemplate, times(1)).send(eq("application.created"), eq(generatedAppId.toString()), anyString());
+    }
+
+    @Test
+    @DisplayName("Should prevent candidate from submitting duplicate applications for the same job")
+    void testPreventDuplicateApplication() {
+        UUID jobId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+
+        when(applicationRepository.existsByJobIdAndCandidateId(jobId, candidateId)).thenReturn(true);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> sagaService.applyForJob(new ApplyRequest(jobId, companyId), candidateId));
+        verify(applicationRepository, never()).save(any());
+        verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Saga Decision: Auto-advance to SHORTLISTED when AI match score >= 75")
+    void testAutoShortlistOnHighAiScore() throws Exception {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .jobId(UUID.randomUUID())
+                .candidateId(UUID.randomUUID())
+                .companyId(UUID.randomUUID())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        String message = """
+                {
+                    "messageId": "msg-12345",
+                    "applicationId": "%s",
+                    "score": 88,
+                    "reason": "Exceptional fit with core Kafka and Spring Boot requirements"
+                }
+                """.formatted(appId);
+
+        when(inboxRepository.existsByMessageId("msg-12345")).thenReturn(false);
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        sagaService.handleAiMatchCompleted(message);
+
+        // Verify state advanced to SHORTLISTED
+        assertEquals(ApplicationStatus.SHORTLISTED, app.getStatus());
+        assertEquals(88, app.getAiMatchScore());
+
+        // Verify inbox deduplication record was persisted
+        verify(inboxRepository, times(1)).save(any(InboxEvent.class));
+        // Verify application.shortlisted event was emitted
+        verify(kafkaTemplate, times(1)).send(eq("application.shortlisted"), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("Inbox Idempotency: Skip processing duplicate AI match event")
+    void testInboxDeduplicationSkipsDuplicateEvent() {
+        String message = """
+                {
+                    "messageId": "already-processed-msg-id",
+                    "applicationId": "%s",
+                    "score": 90
+                }
+                """.formatted(UUID.randomUUID());
+
+        when(inboxRepository.existsByMessageId("already-processed-msg-id")).thenReturn(true);
+
+        sagaService.handleAiMatchCompleted(message);
+
+        // Verify no application lookups or state transitions occurred
+        verify(applicationRepository, never()).findById(any());
+        verify(applicationRepository, never()).save(any());
+    }
+}

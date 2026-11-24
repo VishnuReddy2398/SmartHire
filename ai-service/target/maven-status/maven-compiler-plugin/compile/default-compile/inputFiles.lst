@@ -1,0 +1,13 @@
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/AiServiceApplication.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/agent/RecruiterAgent.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/config/AiConfig.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/consumer/ResumeUploadKafkaConsumer.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/controller/AiController.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/dto/ChatRequest.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/dto/ChatResponse.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/dto/JdEnrichResult.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/dto/MatchResult.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/dto/ResumeParseResult.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/service/JdEnrichmentService.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/service/MatchingService.java
+/Users/vishnureddy/Documents/Ai/smarthire/ai-service/src/main/java/com/smarthire/ai/service/ResumeParserService.java

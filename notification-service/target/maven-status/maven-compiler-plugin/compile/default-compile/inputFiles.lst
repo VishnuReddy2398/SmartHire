@@ -1,0 +1,10 @@
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/NotificationServiceApplication.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/config/RabbitMQConfig.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/consumer/EmailNotificationConsumer.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/controller/NotificationController.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/dto/EmailMessage.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/entity/Notification.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/entity/NotificationStatus.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/entity/NotificationType.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/repository/NotificationRepository.java
+/Users/vishnureddy/Documents/Ai/smarthire/notification-service/src/main/java/com/smarthire/notification/service/NotificationService.java

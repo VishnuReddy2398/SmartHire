@@ -334,17 +334,14 @@
             </dependency>
 
             <!-- ─────────────────────────────────────────────
-                 Jackson (explicit version for consistency)
+                 Jackson BOM (align all Jackson modules to 2.17.1)
             ───────────────────────────────────────────── -->
             <dependency>
-                <groupId>com.fasterxml.jackson.core</groupId>
-                <artifactId>jackson-databind</artifactId>
+                <groupId>com.fasterxml.jackson</groupId>
+                <artifactId>jackson-bom</artifactId>
                 <version>2.17.1</version>
-            </dependency>
-            <dependency>
-                <groupId>com.fasterxml.jackson.datatype</groupId>
-                <artifactId>jackson-datatype-jsr310</artifactId>
-                <version>2.17.1</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
 
         </dependencies>
