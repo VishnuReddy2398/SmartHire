@@ -1,0 +1,109 @@
+package com.smarthire.search.service;
+
+import com.smarthire.search.document.CandidateDocument;
+import com.smarthire.search.document.JobDocument;
+import com.smarthire.search.repository.CandidateSearchRepository;
+import com.smarthire.search.repository.JobSearchRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.elasticsearch.client.elc.NativeQuery;
+import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
+import org.springframework.data.elasticsearch.core.SearchHit;
+import org.springframework.data.elasticsearch.core.SearchHits;
+import org.springframework.stereotype.Service;
+
+import java.util.ArrayList;
+import java.util.List;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class SearchService {
+
+    private final JobSearchRepository jobSearchRepository;
+    private final CandidateSearchRepository candidateSearchRepository;
+    private final ElasticsearchOperations elasticsearchOperations;
+
+    public Page<JobDocument> searchJobs(String queryText, String location, String skill, Pageable pageable) {
+        var boolQueryBuilder = co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders.bool();
+
+        if (queryText != null && !queryText.isBlank()) {
+            boolQueryBuilder.must(m -> m
+                    .multiMatch(mm -> mm
+                            .query(queryText)
+                            .fields("title^3", "description", "requiredSkills^2")
+                            .fuzziness("AUTO")
+                    )
+            );
+        }
+
+        if (location != null && !location.isBlank()) {
+            boolQueryBuilder.filter(f -> f.term(t -> t.field("location").value(location)));
+        }
+
+        if (skill != null && !skill.isBlank()) {
+            boolQueryBuilder.filter(f -> f.term(t -> t.field("requiredSkills").value(skill.toLowerCase())));
+        }
+
+        // Only active jobs
+        boolQueryBuilder.filter(f -> f.term(t -> t.field("status").value("ACTIVE")));
+
+        NativeQuery nativeQuery = NativeQuery.builder()
+                .withQuery(boolQueryBuilder.build()._toQuery())
+                .withPageable(pageable)
+                .build();
+
+        SearchHits<JobDocument> searchHits = elasticsearchOperations.search(nativeQuery, JobDocument.class);
+
+        List<JobDocument> content = searchHits.getSearchHits().stream()
+                .map(SearchHit::getContent)
+                .toList();
+
+        return new PageImpl<>(content, pageable, searchHits.getTotalHits());
+    }
+
+    public Page<CandidateDocument> searchCandidates(String queryText, String skill, Pageable pageable) {
+        var boolQueryBuilder = co.elastic.clients.elasticsearch._types.query_dsl.QueryBuilders.bool();
+
+        if (queryText != null && !queryText.isBlank()) {
+            boolQueryBuilder.must(m -> m
+                    .multiMatch(mm -> mm
+                            .query(queryText)
+                            .fields("headline^3", "summary^2", "skills^2", "firstName", "lastName")
+                            .fuzziness("AUTO")
+                    )
+            );
+        }
+
+        if (skill != null && !skill.isBlank()) {
+            boolQueryBuilder.filter(f -> f.term(t -> t.field("skills").value(skill.toLowerCase())));
+        }
+
+        NativeQuery nativeQuery = NativeQuery.builder()
+                .withQuery(boolQueryBuilder.build()._toQuery())
+                .withPageable(pageable)
+                .build();
+
+        SearchHits<CandidateDocument> hits = elasticsearchOperations.search(nativeQuery, CandidateDocument.class);
+        List<CandidateDocument> content = hits.getSearchHits().stream().map(SearchHit::getContent).toList();
+        return new PageImpl<>(content, pageable, hits.getTotalHits());
+    }
+
+    public void indexJob(JobDocument doc) {
+        jobSearchRepository.save(doc);
+        log.info("Indexed job into Elasticsearch: id={}, title={}", doc.getId(), doc.getTitle());
+    }
+
+    public void removeJob(String jobId) {
+        jobSearchRepository.deleteById(jobId);
+        log.info("Removed job from Elasticsearch: id={}", jobId);
+    }
+
+    public void indexCandidate(CandidateDocument doc) {
+        candidateSearchRepository.save(doc);
+        log.info("Indexed candidate into Elasticsearch: id={}", doc.getId());
+    }
+}

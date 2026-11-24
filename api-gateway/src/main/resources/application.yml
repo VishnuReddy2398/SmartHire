@@ -1,0 +1,98 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  cloud:
+    gateway:
+      routes:
+        # Auth Service Route
+        - id: auth-service
+          uri: http://${AUTH_SERVICE_HOST:localhost}:8081
+          predicates:
+            - Path=/api/auth/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                key-resolver: "#{@ipKeyResolver}"
+
+        # Job Service Route
+        - id: job-service
+          uri: http://${JOB_SERVICE_HOST:localhost}:8082
+          predicates:
+            - Path=/api/jobs/**
+
+        # Candidate Service Route
+        - id: candidate-service
+          uri: http://${CANDIDATE_SERVICE_HOST:localhost}:8083
+          predicates:
+            - Path=/api/candidates/**
+
+        # Pipeline Service Route
+        - id: pipeline-service
+          uri: http://${PIPELINE_SERVICE_HOST:localhost}:8084
+          predicates:
+            - Path=/api/applications/**
+
+        # Notification Service Route
+        - id: notification-service
+          uri: http://${NOTIFICATION_SERVICE_HOST:localhost}:8085
+          predicates:
+            - Path=/api/notifications/**
+
+        # Search Service Route
+        - id: search-service
+          uri: http://${SEARCH_SERVICE_HOST:localhost}:8086
+          predicates:
+            - Path=/api/search/**
+
+        # AI Service Route
+        - id: ai-service
+          uri: http://${AI_SERVICE_HOST:localhost}:8087
+          predicates:
+            - Path=/api/ai/**
+          filters:
+            - name: CircuitBreaker
+              args:
+                name: aiCircuitBreaker
+                fallbackUri: forward:/fallback/ai
+
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST
+      globalcors:
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:4200"
+              - "http://localhost:3000"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+            maxAge: 3600
+
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${JWT_ISSUER_URI:http://localhost:8081}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always

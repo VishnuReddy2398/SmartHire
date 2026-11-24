@@ -1,0 +1,194 @@
+package com.smarthire.pipeline.saga;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smarthire.pipeline.dto.ApplicationResponse;
+import com.smarthire.pipeline.dto.ApplyRequest;
+import com.smarthire.pipeline.entity.*;
+import com.smarthire.pipeline.repository.ApplicationEventRepository;
+import com.smarthire.pipeline.repository.ApplicationRepository;
+import com.smarthire.pipeline.repository.InboxEventRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class PipelineSagaService {
+
+    private final ApplicationRepository applicationRepository;
+    private final ApplicationEventRepository eventRepository;
+    private final InboxEventRepository inboxRepository;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final ObjectMapper objectMapper;
+
+    @Value("${kafka.topics.application-created:application.created}")
+    private String applicationCreatedTopic;
+
+    @Value("${kafka.topics.application-shortlisted:application.shortlisted}")
+    private String applicationShortlistedTopic;
+
+    @Value("${kafka.topics.application-rejected:application.rejected}")
+    private String applicationRejectedTopic;
+
+    @Value("${kafka.topics.application-hired:application.hired}")
+    private String applicationHiredTopic;
+
+    @Transactional
+    public ApplicationResponse applyForJob(ApplyRequest req, UUID candidateId) {
+        if (applicationRepository.existsByJobIdAndCandidateId(req.jobId(), candidateId)) {
+            throw new IllegalArgumentException("You have already applied for this position");
+        }
+
+        Application application = Application.builder()
+                .jobId(req.jobId())
+                .candidateId(candidateId)
+                .companyId(req.companyId())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        application = applicationRepository.save(application);
+        recordHistory(application.getId(), null, ApplicationStatus.APPLIED, "CANDIDATE", "Application submitted");
+
+        // Emit Kafka event to trigger AI matching
+        publishEvent(applicationCreatedTopic, application.getId(), Map.of(
+                "applicationId", application.getId().toString(),
+                "jobId", application.getJobId().toString(),
+                "candidateId", application.getCandidateId().toString(),
+                "companyId", application.getCompanyId().toString(),
+                "status", application.getStatus().name()
+        ));
+
+        log.info("Candidate {} applied for job {}: applicationId={}", candidateId, req.jobId(), application.getId());
+        return mapToResponse(application);
+    }
+
+    @Transactional
+    public ApplicationResponse transitionStatus(UUID applicationId, ApplicationStatus targetStatus, String reason, String actor) {
+        Application application = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new IllegalArgumentException("Application not found: " + applicationId));
+
+        ApplicationStatus currentStatus = application.getStatus();
+        application.setStatus(targetStatus);
+        if (targetStatus == ApplicationStatus.REJECTED) {
+            application.setRejectionReason(reason);
+        }
+
+        application = applicationRepository.save(application);
+        recordHistory(applicationId, currentStatus, targetStatus, actor, reason);
+
+        // Notify downstream systems (Kafka)
+        if (targetStatus == ApplicationStatus.SHORTLISTED) {
+            publishEvent(applicationShortlistedTopic, applicationId, Map.of(
+                    "applicationId", applicationId.toString(),
+                    "jobId", application.getJobId().toString(),
+                    "candidateId", application.getCandidateId().toString()
+            ));
+        } else if (targetStatus == ApplicationStatus.REJECTED) {
+            publishEvent(applicationRejectedTopic, applicationId, Map.of(
+                    "applicationId", applicationId.toString(),
+                    "reason", reason != null ? reason : "Not selected"
+            ));
+        } else if (targetStatus == ApplicationStatus.OFFER_ACCEPTED) {
+            publishEvent(applicationHiredTopic, applicationId, Map.of(
+                    "applicationId", applicationId.toString(),
+                    "jobId", application.getJobId().toString(),
+                    "candidateId", application.getCandidateId().toString()
+            ));
+        }
+
+        return mapToResponse(application);
+    }
+
+    /**
+     * Idempotent Kafka consumer: Listens for AI Service `ai.match.completed`
+     * Uses Inbox pattern to prevent duplicate saga transitions.
+     */
+    @KafkaListener(topics = "${kafka.topics.ai-match-completed:ai.match.completed}", groupId = "pipeline-service-group")
+    @Transactional
+    public void handleAiMatchCompleted(String message) {
+        try {
+            JsonNode root = objectMapper.readTree(message);
+            String messageId = root.has("messageId") ? root.get("messageId").asText() : UUID.randomUUID().toString();
+
+            // Idempotency check via InboxEvent table
+            if (inboxRepository.existsByMessageId(messageId)) {
+                log.info("Duplicate ai.match.completed message skipped: messageId={}", messageId);
+                return;
+            }
+
+            inboxRepository.save(InboxEvent.builder()
+                    .messageId(messageId)
+                    .topic("ai.match.completed")
+                    .payload(message)
+                    .build());
+
+            if (!root.has("applicationId")) {
+                return;
+            }
+
+            UUID applicationId = UUID.fromString(root.get("applicationId").asText());
+            int score = root.get("score").asInt();
+            String reason = root.has("reason") ? root.get("reason").asText() : "";
+
+            Application app = applicationRepository.findById(applicationId).orElse(null);
+            if (app == null) {
+                log.warn("Application not found for ai.match.completed: {}", applicationId);
+                return;
+            }
+
+            app.setAiMatchScore(score);
+            app.setAiMatchReason(reason);
+
+            // Saga automated decision rule:
+            // Score >= 75 auto-advances to SHORTLISTED; otherwise moves to SCREENING
+            if (score >= 75 && app.getStatus() == ApplicationStatus.APPLIED) {
+                transitionStatus(applicationId, ApplicationStatus.SHORTLISTED, "Auto-shortlisted by AI score: " + score, "AI_SYSTEM");
+            } else if (app.getStatus() == ApplicationStatus.APPLIED) {
+                transitionStatus(applicationId, ApplicationStatus.SCREENING, "Moved to recruiter review. AI score: " + score, "AI_SYSTEM");
+            } else {
+                applicationRepository.save(app);
+            }
+
+            log.info("Processed AI match for applicationId={}, score={}", applicationId, score);
+
+        } catch (Exception e) {
+            log.error("Failed to handle ai.match.completed: {}", e.getMessage(), e);
+        }
+    }
+
+    private void recordHistory(UUID appId, ApplicationStatus from, ApplicationStatus to, String actor, String reason) {
+        eventRepository.save(ApplicationEvent.builder()
+                .applicationId(appId)
+                .fromStatus(from)
+                .toStatus(to)
+                .triggeredBy(actor)
+                .reason(reason)
+                .build());
+    }
+
+    private void publishEvent(String topic, UUID key, Object payload) {
+        try {
+            String json = objectMapper.writeValueAsString(payload);
+            kafkaTemplate.send(topic, key.toString(), json);
+        } catch (Exception e) {
+            log.error("Failed to publish Kafka event to {}: {}", topic, e.getMessage());
+        }
+    }
+
+    public ApplicationResponse mapToResponse(Application a) {
+        return new ApplicationResponse(
+                a.getId(), a.getJobId(), a.getCandidateId(), a.getCompanyId(),
+                a.getStatus(), a.getAiMatchScore(), a.getAiMatchReason(),
+                a.getRejectionReason(), a.getCreatedAt(), a.getUpdatedAt()
+        );
+    }
+}

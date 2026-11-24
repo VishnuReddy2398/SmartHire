@@ -1,0 +1,202 @@
+package com.smarthire.auth.service;
+
+import com.smarthire.auth.dto.*;
+import com.smarthire.auth.entity.*;
+import com.smarthire.auth.repository.*;
+import com.smarthire.auth.security.JwtTokenProvider;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class AuthService {
+
+    private final UserRepository userRepository;
+    private final RefreshTokenRepository refreshTokenRepository;
+    private final LoginAuditRepository loginAuditRepository;
+    private final PasswordEncoder passwordEncoder;
+    private final JwtTokenProvider jwtTokenProvider;
+    private final AuthenticationManager authenticationManager;
+    private final StringRedisTemplate redisTemplate;
+
+    private static final String FAILED_ATTEMPTS_PREFIX = "login:attempts:";
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+
+    @Transactional
+    public AuthResponse register(RegisterRequest req) {
+        if (userRepository.existsByEmail(req.email())) {
+            throw new IllegalArgumentException("User with email " + req.email() + " already exists");
+        }
+
+        User user = User.builder()
+                .email(req.email())
+                .password(passwordEncoder.encode(req.password()))
+                .firstName(req.firstName())
+                .lastName(req.lastName())
+                .role(req.role())
+                .enabled(true)
+                .accountNonLocked(true)
+                .build();
+
+        user = userRepository.save(user);
+
+        String accessToken = jwtTokenProvider.generateAccessToken(user);
+        RefreshToken refreshToken = createRefreshToken(user);
+
+        log.info("Registered user: id={}, email={}, role={}", user.getId(), user.getEmail(), user.getRole());
+
+        return AuthResponse.of(
+                accessToken,
+                refreshToken.getToken(),
+                jwtTokenProvider.getAccessTokenExpirationMs(),
+                user.getId(),
+                user.getEmail(),
+                user.getRole().name()
+        );
+    }
+
+    @Transactional
+    public AuthResponse login(LoginRequest req, String ipAddress, String userAgent) {
+        checkRateLimit(req.email());
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(req.email(), req.password())
+            );
+        } catch (BadCredentialsException e) {
+            recordFailedAttempt(req.email());
+            auditLogin(null, req.email(), ipAddress, userAgent, false, "Invalid credentials");
+            throw new BadCredentialsException("Invalid email or password");
+        }
+
+        User user = userRepository.findByEmail(req.email())
+                .orElseThrow(() -> new IllegalStateException("User authenticated but not found in database"));
+
+        clearFailedAttempts(req.email());
+        auditLogin(user.getId(), user.getEmail(), ipAddress, userAgent, true, "Success");
+
+        String accessToken = jwtTokenProvider.generateAccessToken(user);
+        RefreshToken refreshToken = createRefreshToken(user);
+
+        return AuthResponse.of(
+                accessToken,
+                refreshToken.getToken(),
+                jwtTokenProvider.getAccessTokenExpirationMs(),
+                user.getId(),
+                user.getEmail(),
+                user.getRole().name()
+        );
+    }
+
+    @Transactional
+    public AuthResponse refresh(RefreshRequest req) {
+        RefreshToken token = refreshTokenRepository.findByToken(req.refreshToken())
+                .orElseThrow(() -> new IllegalArgumentException("Invalid refresh token"));
+
+        if (token.isRevoked() || token.getExpiresAt().isBefore(Instant.now())) {
+            throw new IllegalArgumentException("Refresh token is expired or revoked");
+        }
+
+        User user = userRepository.findById(token.getUserId())
+                .orElseThrow(() -> new IllegalStateException("User not found for refresh token"));
+
+        // Refresh Token Rotation: Revoke old, issue new
+        token.setRevoked(true);
+        refreshTokenRepository.save(token);
+
+        RefreshToken newRefreshToken = createRefreshToken(user);
+        String newAccessToken = jwtTokenProvider.generateAccessToken(user);
+
+        return AuthResponse.of(
+                newAccessToken,
+                newRefreshToken.getToken(),
+                jwtTokenProvider.getAccessTokenExpirationMs(),
+                user.getId(),
+                user.getEmail(),
+                user.getRole().name()
+        );
+    }
+
+    @Transactional
+    public void logout(String accessToken, UUID userId) {
+        if (accessToken != null && accessToken.startsWith("Bearer ")) {
+            String token = accessToken.substring(7);
+            redisTemplate.opsForValue().set(
+                    "blacklist:" + token,
+                    "revoked",
+                    Duration.ofMillis(jwtTokenProvider.getAccessTokenExpirationMs())
+            );
+        }
+        if (userId != null) {
+            refreshTokenRepository.revokeAllByUserId(userId);
+        }
+    }
+
+    public UserDto getUserProfile(UUID userId) {
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
+        return new UserDto(
+                user.getId(),
+                user.getEmail(),
+                user.getFirstName(),
+                user.getLastName(),
+                user.getRole(),
+                user.getCompanyId(),
+                user.isEnabled(),
+                user.getCreatedAt()
+        );
+    }
+
+    private RefreshToken createRefreshToken(User user) {
+        RefreshToken refreshToken = RefreshToken.builder()
+                .userId(user.getId())
+                .token(UUID.randomUUID() + "-" + UUID.randomUUID())
+                .expiresAt(Instant.now().plus(Duration.ofDays(7)))
+                .revoked(false)
+                .build();
+        return refreshTokenRepository.save(refreshToken);
+    }
+
+    private void checkRateLimit(String email) {
+        String count = redisTemplate.opsForValue().get(FAILED_ATTEMPTS_PREFIX + email);
+        if (count != null && Integer.parseInt(count) >= MAX_FAILED_ATTEMPTS) {
+            throw new IllegalStateException("Account temporarily locked due to excessive failed attempts. Try again in 15 minutes.");
+        }
+    }
+
+    private void recordFailedAttempt(String email) {
+        String key = FAILED_ATTEMPTS_PREFIX + email;
+        Long attempts = redisTemplate.opsForValue().increment(key);
+        if (attempts != null && attempts == 1) {
+            redisTemplate.expire(key, Duration.ofMinutes(15));
+        }
+    }
+
+    private void clearFailedAttempts(String email) {
+        redisTemplate.delete(FAILED_ATTEMPTS_PREFIX + email);
+    }
+
+    private void auditLogin(UUID userId, String email, String ip, String ua, boolean success, String reason) {
+        LoginAudit audit = LoginAudit.builder()
+                .userId(userId)
+                .email(email)
+                .ipAddress(ip)
+                .userAgent(ua)
+                .success(success)
+                .reason(reason)
+                .build();
+        loginAuditRepository.save(audit);
+    }
+}

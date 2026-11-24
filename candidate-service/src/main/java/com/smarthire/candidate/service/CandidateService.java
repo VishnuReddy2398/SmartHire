@@ -1,0 +1,185 @@
+package com.smarthire.candidate.service;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smarthire.candidate.dto.CandidateProfileRequest;
+import com.smarthire.candidate.dto.CandidateProfileResponse;
+import com.smarthire.candidate.entity.CandidateProfile;
+import com.smarthire.candidate.entity.WorkExperience;
+import com.smarthire.candidate.repository.CandidateProfileRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.*;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class CandidateService {
+
+    private final CandidateProfileRepository profileRepository;
+    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final ObjectMapper objectMapper;
+
+    @Value("${kafka.topics.candidate-resume-uploaded:candidate.resume.uploaded}")
+    private String resumeUploadedTopic;
+
+    @Transactional
+    public CandidateProfileResponse createOrUpdateProfile(CandidateProfileRequest req, UUID userId, String email) {
+        CandidateProfile profile = profileRepository.findByUserId(userId)
+                .orElse(CandidateProfile.builder()
+                        .userId(userId)
+                        .email(email)
+                        .build());
+
+        profile.setFirstName(req.firstName());
+        profile.setLastName(req.lastName());
+        profile.setPhone(req.phone());
+        profile.setHeadline(req.headline());
+        profile.setSummary(req.summary());
+        if (req.skills() != null) {
+            profile.setSkills(String.join(",", req.skills()));
+        }
+        profile.setExperienceYears(req.experienceYears());
+        profile.setCurrentLocation(req.currentLocation());
+        if (req.preferredLocations() != null) {
+            profile.setPreferredLocations(String.join(",", req.preferredLocations()));
+        }
+        if (req.openToRelocation() != null) {
+            profile.setOpenToRelocation(req.openToRelocation());
+        }
+        profile.setLinkedinUrl(req.linkedinUrl());
+        profile.setGithubUrl(req.githubUrl());
+        if (req.profileVisibility() != null) {
+            profile.setProfileVisibility(req.profileVisibility());
+        }
+
+        if (req.experiences() != null) {
+            profile.getExperiences().clear();
+            for (var expDto : req.experiences()) {
+                WorkExperience exp = WorkExperience.builder()
+                        .profile(profile)
+                        .company(expDto.company())
+                        .title(expDto.title())
+                        .description(expDto.description())
+                        .startDate(expDto.startDate())
+                        .endDate(expDto.endDate())
+                        .current(expDto.current())
+                        .build();
+                profile.getExperiences().add(exp);
+            }
+        }
+
+        profile = profileRepository.save(profile);
+        log.info("Saved candidate profile: userId={}", userId);
+        return mapToResponse(profile);
+    }
+
+    public CandidateProfileResponse getProfileByUserId(UUID userId) {
+        CandidateProfile profile = profileRepository.findByUserId(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Profile not found for user: " + userId));
+        return mapToResponse(profile);
+    }
+
+    public CandidateProfileResponse getProfileById(UUID id) {
+        CandidateProfile profile = profileRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
+        return mapToResponse(profile);
+    }
+
+    @Transactional
+    public void recordResumeUploaded(UUID userId, String fileKey, String originalFilename) {
+        CandidateProfile profile = profileRepository.findByUserId(userId)
+                .orElseThrow(() -> new IllegalArgumentException("Profile not found for user: " + userId));
+
+        profile.setResumeFileKey(fileKey);
+        profileRepository.save(profile);
+
+        // Publish event to Kafka to trigger AI Service async resume parsing
+        try {
+            Map<String, Object> payload = Map.of(
+                    "candidateId", profile.getId().toString(),
+                    "userId", userId.toString(),
+                    "fileKey", fileKey,
+                    "originalFilename", originalFilename
+            );
+            String json = objectMapper.writeValueAsString(payload);
+            kafkaTemplate.send(resumeUploadedTopic, profile.getId().toString(), json);
+            log.info("Emitted candidate.resume.uploaded event for candidateId={}", profile.getId());
+        } catch (Exception e) {
+            log.error("Failed to emit candidate.resume.uploaded event: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Async Kafka consumer: AI Service emits `ai.resume.parsed` when LLM finishes extracting skills.
+     * We update candidate profile automatically!
+     */
+    @KafkaListener(topics = "${kafka.topics.ai-resume-parsed:ai.resume.parsed}", groupId = "candidate-service-group")
+    @Transactional
+    public void handleAiResumeParsed(String message) {
+        log.info("Received ai.resume.parsed event: {}", message);
+        try {
+            JsonNode root = objectMapper.readTree(message);
+            UUID candidateId = UUID.fromString(root.get("candidateId").asText());
+
+            Optional<CandidateProfile> optProfile = profileRepository.findById(candidateId);
+            if (optProfile.isEmpty()) {
+                log.warn("Candidate profile not found for id={}", candidateId);
+                return;
+            }
+
+            CandidateProfile profile = optProfile.get();
+
+            if (root.has("headline") && !root.get("headline").isNull()) {
+                profile.setHeadline(root.get("headline").asText());
+            }
+            if (root.has("summary") && !root.get("summary").isNull()) {
+                profile.setSummary(root.get("summary").asText());
+            }
+            if (root.has("experienceYears") && !root.get("experienceYears").isNull()) {
+                profile.setExperienceYears(root.get("experienceYears").asInt());
+            }
+            if (root.has("skills") && root.get("skills").isArray()) {
+                List<String> skills = new ArrayList<>();
+                root.get("skills").forEach(node -> skills.add(node.asText()));
+                profile.setSkills(String.join(",", skills));
+            }
+
+            profileRepository.save(profile);
+            log.info("Successfully enriched candidate profile {} with AI-parsed resume data", candidateId);
+
+        } catch (Exception e) {
+            log.error("Failed to process ai.resume.parsed message: {}", e.getMessage(), e);
+        }
+    }
+
+    private CandidateProfileResponse mapToResponse(CandidateProfile p) {
+        List<String> skills = (p.getSkills() != null && !p.getSkills().isBlank())
+                ? Arrays.asList(p.getSkills().split(","))
+                : Collections.emptyList();
+
+        List<String> locations = (p.getPreferredLocations() != null && !p.getPreferredLocations().isBlank())
+                ? Arrays.asList(p.getPreferredLocations().split(","))
+                : Collections.emptyList();
+
+        List<CandidateProfileResponse.WorkExperienceResponse> exps = p.getExperiences().stream()
+                .map(e -> new CandidateProfileResponse.WorkExperienceResponse(
+                        e.getId(), e.getCompany(), e.getTitle(), e.getDescription(),
+                        e.getStartDate(), e.getEndDate(), e.isCurrent()
+                )).toList();
+
+        return new CandidateProfileResponse(
+                p.getId(), p.getUserId(), p.getEmail(), p.getFirstName(), p.getLastName(),
+                p.getPhone(), p.getHeadline(), p.getSummary(), skills, p.getExperienceYears(),
+                p.getCurrentLocation(), locations, p.isOpenToRelocation(), p.getLinkedinUrl(),
+                p.getGithubUrl(), p.getResumeFileKey(), p.getProfileVisibility(), exps,
+                p.getCreatedAt(), p.getUpdatedAt()
+        );
+    }
+}
