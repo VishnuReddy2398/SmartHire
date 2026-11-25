@@ -30,6 +30,20 @@ public class PipelineSagaService {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
+    // Strict State Machine transitions to prevent unauthorized stage jumps
+    private static final Map<ApplicationStatus, java.util.Set<ApplicationStatus>> ALLOWED_TRANSITIONS = Map.of(
+            ApplicationStatus.APPLIED, java.util.Set.of(ApplicationStatus.SCREENING, ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.SCREENING, java.util.Set.of(ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.SHORTLISTED, java.util.Set.of(ApplicationStatus.INTERVIEW_SCHEDULED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.INTERVIEW_SCHEDULED, java.util.Set.of(ApplicationStatus.INTERVIEW_COMPLETED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.INTERVIEW_COMPLETED, java.util.Set.of(ApplicationStatus.OFFER_EXTENDED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.OFFER_EXTENDED, java.util.Set.of(ApplicationStatus.OFFER_ACCEPTED, ApplicationStatus.OFFER_DECLINED, ApplicationStatus.WITHDRAWN),
+            ApplicationStatus.OFFER_ACCEPTED, java.util.Set.of(),
+            ApplicationStatus.OFFER_DECLINED, java.util.Set.of(),
+            ApplicationStatus.REJECTED, java.util.Set.of(),
+            ApplicationStatus.WITHDRAWN, java.util.Set.of()
+    );
+
     @Value("${kafka.topics.application-created:application.created}")
     private String applicationCreatedTopic;
 
@@ -77,6 +91,15 @@ public class PipelineSagaService {
                 .orElseThrow(() -> new IllegalArgumentException("Application not found: " + applicationId));
 
         ApplicationStatus currentStatus = application.getStatus();
+
+        // Enforce state transition rules
+        java.util.Set<ApplicationStatus> allowed = ALLOWED_TRANSITIONS.getOrDefault(currentStatus, java.util.Set.of());
+        if (!allowed.contains(targetStatus)) {
+            throw new IllegalArgumentException(
+                    String.format("Invalid status transition from '%s' to '%s'", currentStatus, targetStatus)
+            );
+        }
+
         application.setStatus(targetStatus);
         if (targetStatus == ApplicationStatus.REJECTED) {
             application.setRejectionReason(reason);

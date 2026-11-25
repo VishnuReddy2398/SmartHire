@@ -113,7 +113,7 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./${{{ matrix.service }}}
+          context: ./${{ matrix.service }}
           push: false
           tags: smarthire/${{ matrix.service }}:test
 

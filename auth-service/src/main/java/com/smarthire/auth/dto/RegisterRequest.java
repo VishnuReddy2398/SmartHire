@@ -13,6 +13,10 @@ public record RegisterRequest(
 
         @NotBlank(message = "Password is required")
         @Size(min = 8, max = 100, message = "Password must be between 8 and 100 characters")
+        @jakarta.validation.constraints.Pattern(
+                regexp = "^(?=.*[0-9])(?=.*[a-z])(?=.*[A-Z])(?=.*[@#$%^&+=!._-]).{8,100}$",
+                message = "Password must contain at least one digit, one uppercase letter, one lowercase letter, and one special character"
+        )
         String password,
 
         @NotBlank(message = "First name is required")

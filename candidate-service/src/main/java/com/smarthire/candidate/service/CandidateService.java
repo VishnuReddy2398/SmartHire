@@ -103,6 +103,7 @@ public class CandidateService {
         // Publish event to Kafka to trigger AI Service async resume parsing
         try {
             Map<String, Object> payload = Map.of(
+                    "messageId", UUID.randomUUID().toString(),
                     "candidateId", profile.getId().toString(),
                     "userId", userId.toString(),
                     "fileKey", fileKey,

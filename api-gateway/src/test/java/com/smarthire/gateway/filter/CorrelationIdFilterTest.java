@@ -51,4 +51,26 @@ class CorrelationIdFilterTest {
         HttpHeaders responseHeaders = exchange.getResponse().getHeaders();
         assertEquals(existingId, responseHeaders.getFirst(CorrelationIdFilter.CORRELATION_ID_HEADER));
     }
+
+    @Test
+    @DisplayName("Should sanitize and regenerate X-Correlation-ID if client supplies CRLF or malicious characters")
+    void testSanitizeMaliciousCorrelationId() {
+        String maliciousId = "trace-uuid-12345\r\nInjected-Header: evil";
+        MockServerHttpRequest request = MockServerHttpRequest.get("/api/jobs")
+                .header(CorrelationIdFilter.CORRELATION_ID_HEADER, maliciousId)
+                .build();
+        MockServerWebExchange exchange = MockServerWebExchange.from(request);
+
+        GatewayFilterChain chain = mock(GatewayFilterChain.class);
+        when(chain.filter(any())).thenReturn(Mono.empty());
+
+        filter.filter(exchange, chain).block();
+
+        HttpHeaders responseHeaders = exchange.getResponse().getHeaders();
+        String generatedId = responseHeaders.getFirst(CorrelationIdFilter.CORRELATION_ID_HEADER);
+        assertNotNull(generatedId);
+        assertNotEquals(maliciousId, generatedId);
+        assertFalse(generatedId.contains("\r"));
+        assertFalse(generatedId.contains("\n"));
+    }
 }

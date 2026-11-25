@@ -21,8 +21,9 @@ public class CorrelationIdFilter implements GlobalFilter, Ordered {
         ServerHttpRequest request = exchange.getRequest();
         List<String> headers = request.getHeaders().get(CORRELATION_ID_HEADER);
 
-        String correlationId = (headers != null && !headers.isEmpty())
-                ? headers.get(0)
+        String rawHeader = (headers != null && !headers.isEmpty()) ? headers.get(0) : null;
+        String correlationId = (rawHeader != null && rawHeader.matches("^[a-zA-Z0-9_-]{1,64}$"))
+                ? rawHeader
                 : UUID.randomUUID().toString();
 
         ServerHttpRequest mutatedRequest = request.mutate()

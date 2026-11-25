@@ -48,10 +48,27 @@ public class CandidateController {
             return ResponseEntity.badRequest().body(Map.of("error", "File is empty"));
         }
 
-        UUID uid = UUID.fromString(userId);
-        String fileKey = "resumes/" + uid + "/" + UUID.randomUUID() + "_" + file.getOriginalFilename();
+        // Max 10MB limit enforcement
+        if (file.getSize() > 10 * 1024 * 1024) {
+            return ResponseEntity.badRequest().body(Map.of("error", "File size exceeds 10MB limit"));
+        }
 
-        candidateService.recordResumeUploaded(uid, fileKey, file.getOriginalFilename());
+        String originalFilename = file.getOriginalFilename();
+        if (originalFilename == null || originalFilename.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid file name"));
+        }
+
+        // Sanitize filename to prevent Path Traversal
+        String sanitizedFilename = originalFilename.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String lowerName = sanitizedFilename.toLowerCase();
+        if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".docx") && !lowerName.endsWith(".doc")) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Only PDF, DOCX, and DOC resume formats are supported"));
+        }
+
+        UUID uid = UUID.fromString(userId);
+        String fileKey = "resumes/" + uid + "/" + UUID.randomUUID() + "_" + sanitizedFilename;
+
+        candidateService.recordResumeUploaded(uid, fileKey, sanitizedFilename);
 
         return ResponseEntity.ok(Map.of(
                 "message", "Resume uploaded successfully. AI processing queued.",

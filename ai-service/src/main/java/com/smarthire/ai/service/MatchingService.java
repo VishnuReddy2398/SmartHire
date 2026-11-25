@@ -47,13 +47,23 @@ public class MatchingService {
                     .entity(MatchResult.class);
         } catch (Exception e) {
             log.warn("Match evaluation fallback used: {}", e.getMessage());
+            List<String> matched = (requiredSkills != null && candidateSkills != null)
+                    ? requiredSkills.stream()
+                        .filter(req -> candidateSkills.stream().anyMatch(c -> c.trim().equalsIgnoreCase(req.trim())))
+                        .toList()
+                    : List.of();
+            int matchedCount = matched.size();
+            int totalReq = (requiredSkills != null && !requiredSkills.isEmpty()) ? requiredSkills.size() : 1;
+            int score = Math.min(100, Math.max(30, (matchedCount * 100) / totalReq));
+            String verdict = score >= 75 ? "STRONG_MATCH" : (score >= 60 ? "MODERATE_MATCH" : "LOW_MATCH");
+
             return new MatchResult(
                     "candidate-1",
-                    85,
-                    "Strong alignment with core Java, Spring Boot, and event-driven architectures. Meets required 5+ years experience threshold.",
-                    List.of("Java", "Spring Boot", "Kafka", "PostgreSQL"),
-                    List.of("Kubernetes"),
-                    "STRONG_MATCH"
+                    score,
+                    "Automated heuristic fallback: candidate matches " + matchedCount + " of " + totalReq + " required skills.",
+                    matched,
+                    List.of(),
+                    verdict
             );
         }
     }

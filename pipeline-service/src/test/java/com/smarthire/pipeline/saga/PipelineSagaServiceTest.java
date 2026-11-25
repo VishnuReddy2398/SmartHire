@@ -151,4 +151,44 @@ class PipelineSagaServiceTest {
         verify(applicationRepository, never()).findById(any());
         verify(applicationRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("State Machine: Enforce illegal status transition rejection")
+    void testIllegalStatusTransition() {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+
+        // Attempting to jump directly from APPLIED to OFFER_ACCEPTED should be rejected
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> sagaService.transitionStatus(appId, ApplicationStatus.OFFER_ACCEPTED, "Skipped interviews", "RECRUITER"));
+
+        assertTrue(ex.getMessage().contains("Invalid status transition"));
+        verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("State Machine: Allow valid sequence from APPLIED to SCREENING")
+    void testValidStatusTransition() {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .jobId(UUID.randomUUID())
+                .candidateId(UUID.randomUUID())
+                .companyId(UUID.randomUUID())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        ApplicationResponse res = sagaService.transitionStatus(appId, ApplicationStatus.SCREENING, "Initial review", "RECRUITER");
+
+        assertEquals(ApplicationStatus.SCREENING, res.status());
+        verify(eventRepository, times(1)).save(any());
+    }
 }

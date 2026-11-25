@@ -78,7 +78,15 @@ spring:
               - PUT
               - DELETE
               - OPTIONS
-            allowedHeaders: "*"
+            allowedHeaders:
+              - Authorization
+              - Content-Type
+              - Accept
+              - X-Correlation-ID
+              - X-Requested-With
+              - X-User-Id
+              - X-User-Role
+              - X-User-Email
             allowCredentials: true
             maxAge: 3600
 
