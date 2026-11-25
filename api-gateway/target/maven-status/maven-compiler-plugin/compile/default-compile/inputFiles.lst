@@ -1,4 +1,0 @@
-/Users/vishnureddy/Documents/Ai/smarthire/api-gateway/src/main/java/com/smarthire/gateway/ApiGatewayApplication.java
-/Users/vishnureddy/Documents/Ai/smarthire/api-gateway/src/main/java/com/smarthire/gateway/config/GatewaySecurityConfig.java
-/Users/vishnureddy/Documents/Ai/smarthire/api-gateway/src/main/java/com/smarthire/gateway/filter/CorrelationIdFilter.java
-/Users/vishnureddy/Documents/Ai/smarthire/api-gateway/src/main/java/com/smarthire/gateway/filter/JwtClaimsForwardingFilter.java

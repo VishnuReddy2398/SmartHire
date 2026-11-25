@@ -1,0 +1,17 @@
+{{- range $key, $service := .Values.services }}
+{{- if gt (int $service.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $service.name }}-pdb
+  labels:
+    app.kubernetes.io/name: {{ $service.name }}
+    {{- include "smarthire.labels" $ | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $service.name }}
+{{- end }}
+{{- end }}

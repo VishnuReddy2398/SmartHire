@@ -1,0 +1,150 @@
+# SmartHire Helm Values Configuration
+global:
+  environment: prod
+  domain: smarthire.ai
+  tls:
+    enabled: true
+    secretName: smarthire-tls-cert
+
+image:
+  registry: ghcr.io/smarthire
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+# ConfigMap shared environment variables
+config:
+  springProfiles: prod
+  kafkaBootstrapServers: "kafka-service:9092"
+  rabbitmqHost: "rabbitmq-service"
+  rabbitmqPort: "5672"
+  redisHost: "redis-service"
+  redisPort: "6379"
+  elasticsearchUris: "http://elasticsearch-service:9200"
+
+services:
+  apiGateway:
+    name: api-gateway
+    port: 8080
+    replicas: 3
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+    autoscaling:
+      enabled: true
+      minReplicas: 3
+      maxReplicas: 10
+      targetCPUUtilizationPercentage: 70
+
+  authService:
+    name: auth-service
+    port: 8081
+    replicas: 2
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+
+  jobService:
+    name: job-service
+    port: 8082
+    replicas: 2
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+
+  candidateService:
+    name: candidate-service
+    port: 8083
+    replicas: 2
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+
+  pipelineService:
+    name: pipeline-service
+    port: 8084
+    replicas: 2
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: 1000m
+        memory: 1024Mi
+
+  notificationService:
+    name: notification-service
+    port: 8085
+    replicas: 2
+    resources:
+      requests:
+        cpu: 200m
+        memory: 384Mi
+      limits:
+        cpu: 500m
+        memory: 768Mi
+
+  searchService:
+    name: search-service
+    port: 8086
+    replicas: 2
+    resources:
+      requests:
+        cpu: 300m
+        memory: 768Mi
+      limits:
+        cpu: 1000m
+        memory: 1536Mi
+
+  aiService:
+    name: ai-service
+    port: 8087
+    replicas: 2
+    resources:
+      requests:
+        cpu: 500m
+        memory: 1024Mi
+      limits:
+        cpu: 2000m
+        memory: 2048Mi
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 8
+      targetCPUUtilizationPercentage: 75
+
+  frontend:
+    name: frontend
+    port: 80
+    replicas: 2
+    resources:
+      requests:
+        cpu: 100m
+        memory: 128Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"

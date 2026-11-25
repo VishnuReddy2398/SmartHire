@@ -1,0 +1,16 @@
+apiVersion: v2
+name: smarthire
+description: Enterprise AI-Powered Recruitment & Microservices Platform Helm Chart
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - java
+  - spring-boot
+  - microservices
+  - ai
+  - kafka
+  - recruitment
+maintainers:
+  - name: SmartHire AI Platform Engineering
+    email: devops@smarthire.internal

@@ -1,4 +1,0 @@
-com/smarthire/gateway/filter/CorrelationIdFilter.class
-com/smarthire/gateway/filter/JwtClaimsForwardingFilter.class
-com/smarthire/gateway/ApiGatewayApplication.class
-com/smarthire/gateway/config/GatewaySecurityConfig.class

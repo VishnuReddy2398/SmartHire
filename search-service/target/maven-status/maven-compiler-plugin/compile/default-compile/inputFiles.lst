@@ -1,8 +1,0 @@
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/SearchServiceApplication.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/consumer/JobEventIndexerConsumer.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/controller/SearchController.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/document/CandidateDocument.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/document/JobDocument.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/repository/CandidateSearchRepository.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/repository/JobSearchRepository.java
-/Users/vishnureddy/Documents/Ai/smarthire/search-service/src/main/java/com/smarthire/search/service/SearchService.java
