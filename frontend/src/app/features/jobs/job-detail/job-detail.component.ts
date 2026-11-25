@@ -1,7 +1,7 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, RouterModule } from '@angular/router';
-import { HttpClient } from '@angular/router/node_modules/@angular/common/http';
+import { HttpClient } from '@angular/common/http';
 import { JobService, Job } from '../../../core/services/job.service';
 import { AuthService } from '../../../core/services/auth.service';
 
