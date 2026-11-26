@@ -10,6 +10,27 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: GATEWAY OFF-LOADING & CLAIMS PROPAGATION
+ * ====================================================================================
+ * 
+ * 1. CENTRALIZED CRYPTOGRAPHIC VERIFICATION:
+ *    - Purpose: Offloads JWT signature validation and token expiration checks from
+ *      downstream business microservices to the API Gateway edge.
+ *    - Tradeoff: Downstream microservices don't need to re-verify cryptographic signatures
+ *      on every internal hop, reducing CPU consumption and connection pool contention.
+ * 
+ * 2. CLAIMS FORWARDING PATTERN:
+ *    - Mechanism: Extracts verified JWT subject (User ID), email, and granted authority (Role)
+ *      from the Reactive Security Context and injects them as trusted internal HTTP headers:
+ *        * X-User-Id
+ *        * X-User-Email
+ *        * X-User-Role
+ *    - Downstream Isolation: Microservices receive these headers directly in controller
+ *      arguments without parsing bearer tokens manually.
+ * ====================================================================================
+ */
 @Component
 public class JwtClaimsForwardingFilter implements GlobalFilter, Ordered {
 

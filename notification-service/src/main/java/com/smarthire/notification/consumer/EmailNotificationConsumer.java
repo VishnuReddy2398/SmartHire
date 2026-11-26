@@ -12,6 +12,24 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: COMPETING CONSUMER WITH DEAD-LETTER EXCHANGE (DLX / DLQ)
+ * ====================================================================================
+ * 
+ * 1. RESILIENT ASYNCHRONOUS CONSUMER:
+ *    - Purpose: Processes outgoing notification emails off the main transactional request paths.
+ *    - Listener: Listens on `email.queue` with prefetch = 10 for high message throughput.
+ * 
+ * 2. DEAD-LETTER ROUTING ON TRANSIENT / PERMANENT FAILURE:
+ *    - Mechanism: If SMTP delivery fails (e.g. SMTP server down, invalid recipient MX, quota reached),
+ *      the exception causes Spring AMQP to reject the message (default-requeue-rejected = false).
+ *    - DLX Forwarding: RabbitMQ broker immediately re-routes the rejected message via `notification.dlx`
+ *      to the `notification.dlq` (Dead Letter Queue).
+ *    - Benefit: Prevents poison messages from blocking the email queue while allowing operations
+ *      teams to inspect and replay failed notifications.
+ * ====================================================================================
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor

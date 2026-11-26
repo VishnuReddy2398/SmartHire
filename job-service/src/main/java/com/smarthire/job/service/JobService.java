@@ -19,6 +19,28 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: TRANSACTIONAL OUTBOX PATTERN
+ * ====================================================================================
+ * 
+ * 1. PROBLEM SOLVED (DUAL-WRITE HAZARD):
+ *    - In microservice architectures, updating a local database and publishing a Kafka message
+ *      in the same method can result in split-brain data inconsistency:
+ *        * If the database commit succeeds but Kafka broker is down -> event lost forever.
+ *        * If Kafka publish succeeds but database transaction rolls back -> phantom event sent.
+ * 
+ * 2. PATTERN MECHANISM:
+ *    - Instead of directly publishing to Kafka in the request thread, this service writes both
+ *      the business entity (Job) AND an `OutboxEvent` record in the EXACT SAME local database transaction.
+ *    - Atomicity: PostgreSQL ACID guarantees that either BOTH the job and outbox record exist,
+ *      or NEITHER exists.
+ * 
+ * 3. ASYNCHRONOUS RELAY:
+ *    - An independent background worker (OutboxPublisher) polls un-published outbox records
+ *      and relays them to Kafka brokers with guaranteed at-least-once delivery.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

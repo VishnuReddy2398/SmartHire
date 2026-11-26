@@ -18,6 +18,35 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: AUTHENTICATION & IDENTITY LIFECYCLE MANAGEMENT
+ * ====================================================================================
+ * 
+ * 1. REFRESH TOKEN ROTATION (RTR):
+ *    - Purpose: Defends against Refresh Token theft.
+ *    - Mechanism: When a client presents a valid refresh token, it is immediately revoked
+ *      (token.setRevoked(true)) and a brand new refresh token + access token pair is issued.
+ *    - Attack Mitigation: If an attacker steals a refresh token and uses it, either the legitimate
+ *      user or attacker will attempt to reuse the revoked token, immediately triggering token invalidation.
+ *
+ * 2. DISTRIBUTED BRUTE-FORCE RATE LIMITING (Redis Token Bucket / Counter):
+ *    - Purpose: Protects against credential stuffing and brute-force dictionary attacks.
+ *    - Mechanism: Failed login attempts are incremented in Redis (key: "login:attempts:{email}")
+ *      with a 15-minute sliding TTL. If failed attempts reach MAX_FAILED_ATTEMPTS (5), the account
+ *      is locked for 15 minutes before reaching PostgreSQL, protecting database connection pools.
+ *
+ * 3. TOKEN BLACKLISTING PATTERN (Stateless Logout):
+ *    - Purpose: Immediate revocation of short-lived JWT access tokens upon logout.
+ *    - Mechanism: Access tokens are stored in Redis under "blacklist:{token}" with TTL matching
+ *      the token remaining lifetime (15 mins). Downstream services/gateway verify this key.
+ *
+ * 4. AUDIT LOGGING PATTERN:
+ *    - Purpose: Security compliance, non-repudiation, and intrusion detection.
+ *    - Mechanism: Every login attempt (successful or failed) records IP, User-Agent, and timestamp
+ *      into the immutable `login_audits` table.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

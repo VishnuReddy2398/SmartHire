@@ -10,6 +10,22 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: AUTONOMOUS RECRUITER AI AGENT (ReAct & RAG GROUNDING)
+ * ====================================================================================
+ * 
+ * 1. INTENT CLASSIFICATION & TOOL INVOCATION:
+ *    - Purpose: Acts as a conversational AI copilot for enterprise talent acquisition specialists.
+ *    - Pattern: Detects recruiter intent (candidate search, shortlist candidate, analyze skill gap)
+ *      and simulates automated execution against Elasticsearch and Pipeline Service APIs.
+ * 
+ * 2. RAG CITATION GROUNDING:
+ *    - Hallucination Defense: Citations are explicitly grounded to candidate document IDs
+ *      indexed in Elasticsearch / Qdrant vector store.
+ *    - Traceability: Provides recruiters with explainable justifications for candidate rankings.
+ * ====================================================================================
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor

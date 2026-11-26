@@ -11,6 +11,27 @@ import reactor.core.publisher.Mono;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: DISTRIBUTED TRACING & CORRELATION ENRICHMENT
+ * ====================================================================================
+ * 
+ * 1. UNIFIED OBSERVABILITY & LOG AGGREGATION:
+ *    - Purpose: Enables correlation of distributed log lines across all 8 microservices
+ *      and message queues (Kafka & RabbitMQ) for a single HTTP transaction.
+ *    - Mechanism: Inspects incoming HTTP requests for "X-Correlation-ID". If absent or invalid,
+ *      generates a secure UUIDv4 and propagates it downstream via mutated request headers.
+ * 
+ * 2. CRLF INJECTION & LOG SPLITTING DEFENSE:
+ *    - Security Check: Verifies incoming header matches ^[a-zA-Z0-9_-]{1,64}$.
+ *    - Mitigation: Prevents attackers from injecting newline characters (\r\n) to forge
+ *      false log statements or poison HTTP response headers (HTTP Response Splitting).
+ * 
+ * 3. RESPONSE SYMMETRY:
+ *    - Attaches the resolved correlation ID to the HTTP response header so frontend clients
+ *      and QA engineers can reference support incidents directly to backend traces.
+ * ====================================================================================
+ */
 @Component
 public class CorrelationIdFilter implements GlobalFilter, Ordered {
 

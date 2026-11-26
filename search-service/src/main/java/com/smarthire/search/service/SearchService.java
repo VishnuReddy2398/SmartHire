@@ -18,6 +18,27 @@ import org.springframework.stereotype.Service;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: CQRS READ MODEL & ELASTICSEARCH HYBRID QUERY
+ * ====================================================================================
+ * 
+ * 1. COMMAND QUERY RESPONSIBILITY SEGREGATION (CQRS):
+ *    - Write Path: PostgreSQL relational databases handle strict ACID transactions, foreign keys,
+ *      and relational integrity for Jobs and Candidates.
+ *    - Read / Search Path: Elasticsearch 8.13 serves as the specialized read projection, optimized
+ *      for sub-50ms full-text fuzzy queries across thousands of postings.
+ * 
+ * 2. ELASTICSEARCH NATIVEQUERY WITH FIELD BOOSTING:
+ *    - Multi-match query with fuzziness ("AUTO") handles candidate typos and spelling variants.
+ *    - Field Weight Boosting:
+ *        * Job Title boosted 3x (title^3)
+ *        * Required Skills boosted 2x (requiredSkills^2)
+ *        * Description scored at 1x
+ *    - Filter Clauses: Term filters on location, skill, and status execute as binary bitsets
+ *      without scoring overhead, ensuring rapid cacheable lookups.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

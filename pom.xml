@@ -477,6 +477,7 @@
                             <exclude>**/*IntegrationTest.java</exclude>
                         </excludes>
                         <argLine>
+                            @{argLine}
                             -XX:+EnableDynamicAgentLoading
                             -Dfile.encoding=UTF-8
                         </argLine>
@@ -494,6 +495,7 @@
                             <include>**/*IntegrationTest.java</include>
                         </includes>
                         <argLine>
+                            @{argLine}
                             -XX:+EnableDynamicAgentLoading
                             -Dfile.encoding=UTF-8
                         </argLine>

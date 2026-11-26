@@ -12,6 +12,23 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: SECURE MULTIPART INGESTION & BOUNDARY DEFENSE
+ * ====================================================================================
+ * 
+ * 1. PATH TRAVERSAL DEFENSE:
+ *    - Attack: Malicious filenames containing directory escape sequences (e.g. "../../etc/passwd")
+ *      can overwrite sensitive host files or escape the upload root.
+ *    - Defense: Filenames are sanitized with regex [^a-zA-Z0-9._-] -> "_" and prefixed with UUIDs.
+ * 
+ * 2. MIME & EXTENSION VALIDATION:
+ *    - Whitelists only verified resume document types (.pdf, .docx, .doc).
+ * 
+ * 3. REVERSE-PROXY BUFFER PROTECTION:
+ *    - Enforces hard 10MB memory/file size limit before disk persistence.
+ * ====================================================================================
+ */
 @RestController
 @RequestMapping("/api/candidates")
 @RequiredArgsConstructor

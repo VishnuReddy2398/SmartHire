@@ -17,6 +17,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: EVENT-DRIVEN ASYNCHRONOUS DATA ENRICHMENT
+ * ====================================================================================
+ * 
+ * 1. ASYNCHRONOUS CV INGESTION WORKFLOW:
+ *    - Problem Solved: Parsing PDFs and invoking LLMs takes 2 to 10 seconds. Blocking
+ *      a candidate's HTTP upload request degrades server throughput and causes browser timeouts.
+ *    - Solution: The candidate upload endpoint saves metadata and emits a `candidate.resume.uploaded`
+ *      Kafka event immediately (< 50ms HTTP latency).
+ * 
+ * 2. COMPENSATING ASYNC CONSUMER PATTERN:
+ *    - The AI microservice parses the resume asynchronously in the background.
+ *    - Once extraction completes, it emits `ai.resume.parsed`.
+ *    - This service's `@KafkaListener` receives the structured skills, headline, and summary,
+ *      automatically enriching the CandidateProfile entity without user intervention.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

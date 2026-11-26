@@ -8,6 +8,24 @@ import org.springframework.stereotype.Service;
 
 import java.util.List;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: ZERO-COST LLM EVALUATOR WITH HEURISTIC FALLBACK
+ * ====================================================================================
+ * 
+ * 1. PROMPT ENGINEERING WITH STRUCTURED OUTPUT MAPPING:
+ *    - Purpose: Accurately scores candidate suitability (0 to 100) against multi-dimensional JD criteria.
+ *    - Zero Cost Constraint: Backed by free tier Google Gemini 1.5 Flash (via Spring AI Vertex/Gemini)
+ *      and OpenRouter Meta-Llama 3.1 8B Instruct.
+ *    - Structured Entity Mapping: Uses Spring AI's `.entity(MatchResult.class)` to validate
+ *      the LLM output against the Java record schema directly.
+ * 
+ * 2. DETERMINISTIC HEURISTIC FALLBACK:
+ *    - Resilience: In event of provider rate limits (HTTP 429), quota exhaustion, or network timeouts,
+ *      automatically falls back to a deterministic skill-intersection algorithm.
+ *    - Prevents false-positive automatic shortlisting while maintaining high system availability.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

@@ -19,6 +19,31 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.Map;
 import java.util.UUID;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: SAGA ORCHESTRATION & INBOX IDEMPOTENCY
+ * ====================================================================================
+ * 
+ * 1. SAGA ORCHESTRATOR PATTERN:
+ *    - Purpose: Manages long-running distributed recruitment transactions spanning
+ *      multiple microservices (Candidate Service -> AI Service -> Pipeline Service -> Notification Service).
+ *    - Coordination: Coordinates multi-step state transitions without distributed 2-Phase Commit (2PC) locks.
+ *    - State Machine Guard: Enforces deterministic forward progression (APPLIED -> SCREENING -> 
+ *      SHORTLISTED -> INTERVIEW_SCHEDULED -> INTERVIEW_COMPLETED -> OFFER_EXTENDED -> OFFER_ACCEPTED).
+ *      Disallows illegal stage jumps or reviving finalized/rejected applications.
+ * 
+ * 2. INBOX DEDUPLICATION PATTERN (IDEMPOTENT CONSUMER):
+ *    - Purpose: Kafka guarantees At-Least-Once delivery, meaning network retries or consumer group
+ *      rebalances can cause identical messages to be received multiple times.
+ *    - Mechanism: When consuming `ai.match.completed`, checks the `inbox_events` table for `messageId`.
+ *      If the messageId already exists, the event is immediately discarded as a duplicate.
+ *      If new, the event is atomically inserted into `inbox_events` alongside the application update.
+ * 
+ * 3. EVENT-SOURCED AUDIT TIMELINE:
+ *    - Every status transition creates an immutable `ApplicationEvent` record detailing fromStatus,
+ *      toStatus, actor (RECRUITER / AI_SYSTEM / CANDIDATE), and reason.
+ * ====================================================================================
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor

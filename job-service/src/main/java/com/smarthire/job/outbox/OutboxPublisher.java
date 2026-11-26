@@ -13,6 +13,24 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.util.List;
 
+/**
+ * ====================================================================================
+ * ARCHITECTURAL PATTERN: POLLING OUTBOX PUBLISHER (AT-LEAST-ONCE DELIVERY)
+ * ====================================================================================
+ * 
+ * 1. DECOUPLED EVENT RELAY:
+ *    - Purpose: Decouples user HTTP response latency from Kafka broker availability.
+ *    - Mechanism: Scheduled at fixed 2-second intervals (@Scheduled(fixedDelay = 2000)),
+ *      polls pending outbox records ordered by creation timestamp with pagination (limit 50).
+ * 
+ * 2. ASYNC ACKNOWLEDGMENT & RE-DRIVE:
+ *    - Uses Spring KafkaTemplate asynchronous CompletableFuture callbacks.
+ *    - When the broker responds with acknowledgment (ACK), the record is marked `published = true`
+ *      with the exact `publishedAt` timestamp.
+ *    - If the Kafka broker is temporarily partitioned or unreachable, events remain `published = false`
+ *      and are automatically retried on the next scheduled tick.
+ * ====================================================================================
+ */
 @Slf4j
 @Component
 @RequiredArgsConstructor
