@@ -94,6 +94,48 @@ class CandidateServiceTest {
     }
 
     @Test
+    @DisplayName("Should update existing profile when candidate already has one in database")
+    void testUpdateExistingProfile() {
+        UUID userId = UUID.randomUUID();
+        CandidateProfile existing = CandidateProfile.builder()
+                .id(UUID.randomUUID())
+                .userId(userId)
+                .email("old@example.com")
+                .firstName("Old")
+                .lastName("Name")
+                .experiences(new java.util.ArrayList<>())
+                .build();
+
+        when(profileRepository.findByUserId(userId)).thenReturn(Optional.of(existing));
+        when(profileRepository.save(any(CandidateProfile.class))).thenAnswer(i -> i.getArgument(0));
+
+        CandidateProfileRequest updateReq = new CandidateProfileRequest(
+                "UpdatedFirst",
+                "UpdatedLast",
+                "+4912345",
+                "Principal Architect",
+                "Updated Summary",
+                List.of("Kafka", "Kubernetes", "AWS"),
+                10,
+                "Munich",
+                List.of("Munich"),
+                false,
+                "https://linkedin.com",
+                "https://github.com",
+                ProfileVisibility.RECRUITER_ONLY,
+                List.of()
+        );
+
+        CandidateProfileResponse updated = candidateService.createOrUpdateProfile(updateReq, userId, "old@example.com");
+
+        assertNotNull(updated);
+        assertEquals("UpdatedFirst", updated.firstName());
+        assertEquals("Principal Architect", updated.headline());
+        assertEquals(3, updated.skills().size());
+        verify(profileRepository, times(1)).save(existing);
+    }
+
+    @Test
     @DisplayName("Should find profile by userId successfully")
     void testGetProfileByUserIdSuccess() {
         UUID userId = UUID.randomUUID();

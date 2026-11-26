@@ -39,4 +39,21 @@ class ResumeParserServiceTest {
         assertTrue(result.skills().contains("Kafka"));
         assertTrue(result.experienceYears() >= 5);
     }
+
+    @Test
+    @DisplayName("Should parse resume file from MockMultipartFile via Apache Tika")
+    void testParseResumeMultipartFile() {
+        org.springframework.mock.web.MockMultipartFile file = new org.springframework.mock.web.MockMultipartFile(
+                "file",
+                "cv.txt",
+                "text/plain",
+                "Jane Doe. Senior Java Engineer with 7 years experience in Spring Boot and Kafka.".getBytes()
+        );
+
+        ResumeParseResult result = resumeParserService.parseResume(file);
+
+        assertNotNull(result);
+        assertNotNull(result.skills());
+        assertTrue(result.skills().contains("Java"));
+    }
 }

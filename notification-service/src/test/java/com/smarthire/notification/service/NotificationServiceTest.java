@@ -116,4 +116,19 @@ class NotificationServiceTest {
         assertThrows(SecurityException.class, () -> notificationService.markAsRead(notificationId, unauthorizedUser));
         verify(notificationRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Should throw IllegalArgumentException when notification not found")
+    void testMarkAsReadNotFound() {
+        UUID userId = UUID.randomUUID();
+        UUID notificationId = UUID.randomUUID();
+
+        when(notificationRepository.findById(notificationId)).thenReturn(Optional.empty());
+
+        IllegalArgumentException ex = assertThrows(IllegalArgumentException.class,
+                () -> notificationService.markAsRead(notificationId, userId));
+
+        assertTrue(ex.getMessage().contains("Notification not found"));
+        verify(notificationRepository, never()).save(any());
+    }
 }

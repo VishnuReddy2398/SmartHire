@@ -40,4 +40,21 @@ class MatchingServiceTest {
         assertNotNull(result.reasoning());
         assertFalse(result.matchedSkills().isEmpty());
     }
+
+    @Test
+    @DisplayName("Should calculate lower score for candidate missing critical required skills")
+    void testEvaluateMatchWithMissingSkills() {
+        MatchResult result = matchingService.evaluateMatch(
+                "Frontend junior developer specializing in CSS and HTML",
+                List.of("HTML", "CSS", "Photoshop"),
+                1,
+                "Principal Cloud Infrastructure Architect",
+                "10+ years designing Kubernetes clusters and multi-region Kafka",
+                List.of("Kubernetes", "Kafka", "AWS", "Terraform", "Go")
+        );
+
+        assertNotNull(result);
+        assertTrue(result.score() <= 50, "Unqualified candidate should score <= 50");
+        assertEquals("LOW_MATCH", result.recommendation());
+    }
 }

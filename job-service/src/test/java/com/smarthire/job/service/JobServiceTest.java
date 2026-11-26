@@ -140,4 +140,71 @@ class JobServiceTest {
         verify(jobRepository, never()).save(any());
         verify(outboxEventRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Should successfully close a job when owned by the company")
+    void testCloseJobSuccess() {
+        UUID jobId = UUID.randomUUID();
+        UUID ownerCompanyId = UUID.randomUUID();
+
+        Job existingJob = Job.builder()
+                .id(jobId)
+                .companyId(ownerCompanyId)
+                .title("Staff Java Engineer")
+                .status(JobStatus.ACTIVE)
+                .build();
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(existingJob));
+        when(jobRepository.save(any(Job.class))).thenAnswer(i -> i.getArgument(0));
+
+        JobResponse response = jobService.closeJob(jobId, ownerCompanyId);
+
+        assertEquals(JobStatus.CLOSED, response.status());
+        verify(outboxEventRepository, times(1)).save(argThat(event ->
+                "JOB_CLOSED".equals(event.getEventType()) &&
+                "job.closed".equals(event.getTopic())
+        ));
+    }
+
+    @Test
+    @DisplayName("Should throw SecurityException when an unauthorized company tries to publish a job")
+    void testUnauthorizedJobPublish() {
+        UUID jobId = UUID.randomUUID();
+        UUID ownerCompanyId = UUID.randomUUID();
+        UUID maliciousCompanyId = UUID.randomUUID();
+
+        Job existingJob = Job.builder()
+                .id(jobId)
+                .companyId(ownerCompanyId)
+                .title("Java Architect")
+                .status(JobStatus.DRAFT)
+                .build();
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(existingJob));
+
+        assertThrows(SecurityException.class, () -> jobService.publishJob(jobId, maliciousCompanyId));
+        verify(jobRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("Should get job by ID or throw IllegalArgumentException if not found")
+    void testGetJobById() {
+        UUID jobId = UUID.randomUUID();
+        Job existingJob = Job.builder()
+                .id(jobId)
+                .companyId(UUID.randomUUID())
+                .title("Cloud Engineer")
+                .requiredSkills("AWS,Terraform")
+                .status(JobStatus.ACTIVE)
+                .build();
+
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(existingJob));
+
+        JobResponse resp = jobService.getJob(jobId);
+        assertNotNull(resp);
+        assertEquals("Cloud Engineer", resp.title());
+
+        when(jobRepository.findById(any())).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> jobService.getJob(UUID.randomUUID()));
+    }
 }

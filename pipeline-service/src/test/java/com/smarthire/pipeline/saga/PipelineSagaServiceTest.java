@@ -191,4 +191,74 @@ class PipelineSagaServiceTest {
         assertEquals(ApplicationStatus.SCREENING, res.status());
         verify(eventRepository, times(1)).save(any());
     }
+
+    @Test
+    @DisplayName("Saga Decision: Auto-advance to SCREENING when AI match score < 75")
+    void testAutoScreeningOnLowAiScore() {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .jobId(UUID.randomUUID())
+                .candidateId(UUID.randomUUID())
+                .companyId(UUID.randomUUID())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        String message = """
+                {
+                    "messageId": "msg-low-score-001",
+                    "applicationId": "%s",
+                    "score": 62,
+                    "reason": "Moderate fit, recruiter manual review advised"
+                }
+                """.formatted(appId);
+
+        when(inboxRepository.existsByMessageId("msg-low-score-001")).thenReturn(false);
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        sagaService.handleAiMatchCompleted(message);
+
+        assertEquals(ApplicationStatus.SCREENING, app.getStatus());
+        assertEquals(62, app.getAiMatchScore());
+        verify(inboxRepository, times(1)).save(any(InboxEvent.class));
+    }
+
+    @Test
+    @DisplayName("Status Transition: Emit application.rejected Kafka event when rejected")
+    void testTransitionToRejectedPublishesEvent() {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .status(ApplicationStatus.SCREENING)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        ApplicationResponse res = sagaService.transitionStatus(appId, ApplicationStatus.REJECTED, "Skill mismatch", "RECRUITER");
+
+        assertEquals(ApplicationStatus.REJECTED, res.status());
+        verify(kafkaTemplate, times(1)).send(eq("application.rejected"), eq(appId.toString()), anyString());
+    }
+
+    @Test
+    @DisplayName("Status Transition: Emit application.hired Kafka event when offer accepted")
+    void testTransitionToOfferAcceptedPublishesHiredEvent() {
+        UUID appId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .jobId(UUID.randomUUID())
+                .candidateId(UUID.randomUUID())
+                .status(ApplicationStatus.OFFER_EXTENDED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        ApplicationResponse res = sagaService.transitionStatus(appId, ApplicationStatus.OFFER_ACCEPTED, "Candidate signed offer", "CANDIDATE");
+
+        assertEquals(ApplicationStatus.OFFER_ACCEPTED, res.status());
+        verify(kafkaTemplate, times(1)).send(eq("application.hired"), eq(appId.toString()), anyString());
+    }
 }
