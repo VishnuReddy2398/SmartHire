@@ -126,6 +126,7 @@ class NotificationControllerTest {
                 eq(recipientId), eq("dev@smarthire.io"), eq("Welcome"), eq("Hello Dev"));
 
         mockMvc.perform(post("/api/notifications/send-email")
+                        .header("X-User-Role", "RECRUITER")
                         .param("recipientId", recipientId.toString())
                         .param("email", "dev@smarthire.io")
                         .param("subject", "Welcome")
@@ -135,5 +136,20 @@ class NotificationControllerTest {
 
         verify(notificationService, times(1)).queueEmailNotification(
                 recipientId, "dev@smarthire.io", "Welcome", "Hello Dev");
+    }
+
+    @Test
+    @DisplayName("POST /api/notifications/send-email should return 403 Forbidden for CANDIDATE role")
+    void testSendEmailForbiddenForCandidate() throws Exception {
+        mockMvc.perform(post("/api/notifications/send-email")
+                        .header("X-User-Role", "CANDIDATE")
+                        .param("recipientId", UUID.randomUUID().toString())
+                        .param("email", "victim@smarthire.io")
+                        .param("subject", "Spam")
+                        .param("content", "Spam body"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(notificationService, never()).queueEmailNotification(any(), any(), any(), any());
     }
 }

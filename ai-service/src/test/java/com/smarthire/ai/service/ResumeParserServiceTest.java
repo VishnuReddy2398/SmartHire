@@ -56,4 +56,29 @@ class ResumeParserServiceTest {
         assertNotNull(result.skills());
         assertTrue(result.skills().contains("Java"));
     }
+
+    @Test
+    @DisplayName("Should extract real text from PDF bytes using Apache PDFBox")
+    void testExtractTextFromRealPdf() throws Exception {
+        byte[] pdfBytes;
+        try (org.apache.pdfbox.pdmodel.PDDocument doc = new org.apache.pdfbox.pdmodel.PDDocument()) {
+            org.apache.pdfbox.pdmodel.PDPage page = new org.apache.pdfbox.pdmodel.PDPage();
+            doc.addPage(page);
+            try (org.apache.pdfbox.pdmodel.PDPageContentStream cs = new org.apache.pdfbox.pdmodel.PDPageContentStream(doc, page)) {
+                cs.beginText();
+                cs.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(
+                        org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA), 12);
+                cs.newLineAtOffset(50, 700);
+                cs.showText("Alex Engineer - 7 years Java Spring Boot Kafka Kubernetes");
+                cs.endText();
+            }
+            java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+            doc.save(baos);
+            pdfBytes = baos.toByteArray();
+        }
+
+        String extracted = resumeParserService.extractTextFromBytes(pdfBytes, "alex_cv.pdf");
+        assertTrue(extracted.contains("Alex Engineer"));
+        assertTrue(extracted.contains("Kafka Kubernetes"));
+    }
 }

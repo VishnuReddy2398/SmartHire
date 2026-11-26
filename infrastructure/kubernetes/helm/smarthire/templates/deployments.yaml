@@ -24,6 +24,17 @@ spec:
         app.kubernetes.io/name: {{ $service.name }}
         app.kubernetes.io/instance: {{ $.Release.Name }}
     spec:
+      {{- if ne $service.name "frontend" }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+      {{- end }}
+      {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
+      volumes:
+        - name: resume-uploads
+          emptyDir: {}
+      {{- end }}
       containers:
         - name: {{ $service.name }}
           image: "{{ $.Values.image.registry }}/{{ $service.name }}:{{ $.Values.image.tag }}"
@@ -31,9 +42,23 @@ spec:
           ports:
             - containerPort: {{ $service.port }}
               protocol: TCP
+          {{- if ne $service.name "frontend" }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
           envFrom:
             - configMapRef:
                 name: smarthire-config
+            - secretRef:
+                name: smarthire-secrets
+          {{- end }}
+          {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
+          volumeMounts:
+            - name: resume-uploads
+              mountPath: {{ $.Values.config.resumeStorageDir }}
+          {{- end }}
           resources:
             {{- toYaml $service.resources | nindent 12 }}
           {{- if ne $service.name "frontend" }}

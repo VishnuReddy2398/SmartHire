@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
+import { roleGuard } from './core/guards/role.guard';
 
 export const routes: Routes = [
   {
@@ -13,7 +14,7 @@ export const routes: Routes = [
   {
     path: 'jobs/create',
     loadComponent: () => import('./features/jobs/job-create/job-create.component').then(m => m.JobCreateComponent),
-    canActivate: [authGuard]
+    canActivate: [roleGuard(['RECRUITER', 'COMPANY', 'ADMIN'])]
   },
   {
     path: 'jobs/:id',
@@ -30,17 +31,17 @@ export const routes: Routes = [
   {
     path: 'candidate/profile',
     loadComponent: () => import('./features/candidate/profile/candidate-profile.component').then(m => m.CandidateProfileComponent),
-    canActivate: [authGuard]
+    canActivate: [roleGuard(['CANDIDATE', 'ADMIN'])]
   },
   {
     path: 'recruiter/pipeline',
     loadComponent: () => import('./features/recruiter/pipeline/pipeline-kanban.component').then(m => m.PipelineKanbanComponent),
-    canActivate: [authGuard]
+    canActivate: [roleGuard(['RECRUITER', 'COMPANY', 'ADMIN'])]
   },
   {
     path: 'ai-chat',
     loadComponent: () => import('./features/recruiter/ai-chat/ai-chat.component').then(m => m.AiChatComponent),
-    canActivate: [authGuard]
+    canActivate: [roleGuard(['RECRUITER', 'COMPANY', 'ADMIN'])]
   },
   {
     path: '**',

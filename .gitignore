@@ -64,5 +64,8 @@ Thumbs.db
 .terraform.lock.hcl
 
 # Environment files
+.env
+*.env
+!*.env.example
 .env.local
 .env.*.local

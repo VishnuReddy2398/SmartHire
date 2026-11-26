@@ -1,12 +1,15 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router, RouterModule } from '@angular/router';
 import { JobService, Job } from '../../../core/services/job.service';
+import { PipelineService } from '../../../core/services/pipeline.service';
+import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
   selector: 'app-job-list',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, RouterModule],
   template: `
     <div class="jobs-page">
       <div class="hero-banner">
@@ -21,6 +24,17 @@ import { JobService, Job } from '../../../core/services/job.service';
           <button (click)="loadJobs()" class="btn-search">Search Jobs</button>
         </div>
       </div>
+
+      @if (feedbackMessage) {
+        <div class="empty-state" style="padding: 12px; margin-bottom: 16px; background: #eff6ff; color: #1e40af; border-radius: 6px;">
+          {{ feedbackMessage }}
+        </div>
+      }
+      @if (errorMessage) {
+        <div class="empty-state" style="padding: 16px; margin-bottom: 16px; background: #fef2f2; color: #b91c1c; border-radius: 6px;">
+          {{ errorMessage }}
+        </div>
+      }
 
       @if (loading) {
         <div class="loading-state">Searching jobs across indexed repositories...</div>
@@ -174,11 +188,16 @@ import { JobService, Job } from '../../../core/services/job.service';
 })
 export class JobListComponent implements OnInit {
   private jobService = inject(JobService);
+  private pipelineService = inject(PipelineService);
+  private authService = inject(AuthService);
+  private router = inject(Router);
 
   jobs: Job[] = [];
   loading = false;
   searchQuery = '';
   location = '';
+  errorMessage = '';
+  feedbackMessage = '';
 
   ngOnInit(): void {
     this.loadJobs();
@@ -186,51 +205,42 @@ export class JobListComponent implements OnInit {
 
   loadJobs(): void {
     this.loading = true;
+    this.errorMessage = '';
     this.jobService.searchJobs(this.searchQuery, this.location).subscribe({
       next: (res) => {
         this.jobs = res.content || [];
         this.loading = false;
       },
       error: () => {
-        this.loading = false;
-        // Mock fallback demo items if Elasticsearch service is starting up
-        this.jobs = [
-          {
-            id: '1',
-            companyId: 'comp-1',
-            title: 'Senior Java Backend Engineer (Distributed Systems)',
-            description: 'Looking for a Senior Engineer with 5+ years building event-driven systems using Spring Boot, Kafka, and Kubernetes.',
-            requiredSkills: ['Java 17', 'Spring Boot 3', 'Kafka', 'PostgreSQL', 'Docker'],
-            niceToHaveSkills: ['Elasticsearch', 'Spring AI'],
-            location: 'Berlin, Germany (Hybrid)',
-            jobType: 'FULL_TIME',
-            salaryMin: 95000,
-            salaryMax: 115000,
-            currency: 'EUR',
-            status: 'ACTIVE',
-            createdAt: new Date().toISOString()
+        this.jobService.getActiveJobs().subscribe({
+          next: (res) => {
+            this.jobs = res.content || [];
+            this.loading = false;
           },
-          {
-            id: '2',
-            companyId: 'comp-2',
-            title: 'Staff Platform & Microservices Engineer',
-            description: 'Architect scalable messaging topologies with Kafka, RabbitMQ, and secure OAuth2 resource servers in financial services.',
-            requiredSkills: ['Java', 'Spring Security', 'Kafka', 'RabbitMQ', 'Kubernetes'],
-            niceToHaveSkills: ['Terraform', 'AWS'],
-            location: 'Amsterdam, Netherlands',
-            jobType: 'FULL_TIME',
-            salaryMin: 105000,
-            salaryMax: 130000,
-            currency: 'EUR',
-            status: 'ACTIVE',
-            createdAt: new Date().toISOString()
+          error: (err) => {
+            this.loading = false;
+            this.jobs = [];
+            this.errorMessage = err?.error?.message || 'Unable to reach job search services right now.';
           }
-        ];
+        });
       }
     });
   }
 
   apply(job: Job): void {
-    alert(`Application initiated for "${job.title}". In production this triggers Kafka Saga: application.created!`);
+    if (!this.authService.isAuthenticated()) {
+      this.router.navigate(['/login'], { queryParams: { returnUrl: `/jobs/${job.id}` } });
+      return;
+    }
+    this.errorMessage = '';
+    this.feedbackMessage = '';
+    this.pipelineService.applyForJob(job.id, job.companyId).subscribe({
+      next: () => {
+        this.feedbackMessage = `Application submitted for "${job.title}". AI fit scoring is running via Kafka.`;
+      },
+      error: (err) => {
+        this.errorMessage = err?.error?.message || 'Failed to submit application.';
+      }
+    });
   }
 }

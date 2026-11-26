@@ -12,23 +12,20 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
  * ====================================================================================
  * ARCHITECTURAL PATTERN: POLLING OUTBOX PUBLISHER (AT-LEAST-ONCE DELIVERY)
  * ====================================================================================
- * 
- * 1. DECOUPLED EVENT RELAY:
- *    - Purpose: Decouples user HTTP response latency from Kafka broker availability.
- *    - Mechanism: Scheduled at fixed 2-second intervals (@Scheduled(fixedDelay = 2000)),
- *      polls pending outbox records ordered by creation timestamp with pagination (limit 50).
- * 
- * 2. ASYNC ACKNOWLEDGMENT & RE-DRIVE:
- *    - Uses Spring KafkaTemplate asynchronous CompletableFuture callbacks.
- *    - When the broker responds with acknowledgment (ACK), the record is marked `published = true`
- *      with the exact `publishedAt` timestamp.
- *    - If the Kafka broker is temporarily partitioned or unreachable, events remain `published = false`
- *      and are automatically retried on the next scheduled tick.
+ *
+ * 1. CONCURRENCY-SAFE POLLING:
+ *    - Uses PESSIMISTIC_WRITE + SKIP LOCKED (`findPendingEvents`) so horizontal Kubernetes
+ *      replicas never publish the same outbox event concurrently.
+ *
+ * 2. TRANSACTIONALLY CONSISTENT ACKNOWLEDGMENT:
+ *    - Blocks synchronously for Kafka broker ACK (up to 5s) inside the active `@Transactional`
+ *      persistence context before setting `published = true`, eliminating detached Hibernate session bugs.
  * ====================================================================================
  */
 @Slf4j
@@ -50,18 +47,13 @@ public class OutboxPublisher {
         for (OutboxEvent event : pending) {
             try {
                 kafkaTemplate.send(event.getTopic(), event.getAggregateId().toString(), event.getPayload())
-                        .whenComplete((result, ex) -> {
-                            if (ex == null) {
-                                event.setPublished(true);
-                                event.setPublishedAt(Instant.now());
-                                outboxEventRepository.save(event);
-                                log.debug("Outbox event published to {}: id={}", event.getTopic(), event.getId());
-                            } else {
-                                log.error("Failed to publish outbox event id={}: {}", event.getId(), ex.getMessage());
-                            }
-                        });
+                        .get(5, TimeUnit.SECONDS);
+                event.setPublished(true);
+                event.setPublishedAt(Instant.now());
+                outboxEventRepository.save(event);
+                log.debug("Outbox event published to {}: id={}", event.getTopic(), event.getId());
             } catch (Exception e) {
-                log.error("Exception sending event to Kafka: {}", e.getMessage());
+                log.error("Failed to publish outbox event id={}: {}", event.getId(), e.getMessage());
             }
         }
     }

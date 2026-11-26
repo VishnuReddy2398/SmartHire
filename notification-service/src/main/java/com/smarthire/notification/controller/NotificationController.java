@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -17,6 +18,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class NotificationController {
 
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
     private final NotificationService notificationService;
 
     @GetMapping
@@ -39,7 +41,11 @@ public class NotificationController {
             @RequestParam UUID recipientId,
             @RequestParam String email,
             @RequestParam String subject,
-            @RequestParam String content) {
+            @RequestParam String content,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        if (role == null || !RECRUITER_ROLES.contains(role.trim().toUpperCase())) {
+            throw new SecurityException("Unauthorized: only recruiters or admins can dispatch manual emails");
+        }
         notificationService.queueEmailNotification(recipientId, email, subject, content);
         return ResponseEntity.ok(Map.of("status", "QUEUED_IN_RABBITMQ"));
     }

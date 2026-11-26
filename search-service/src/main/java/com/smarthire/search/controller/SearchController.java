@@ -10,11 +10,14 @@ import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Set;
+
 @RestController
 @RequestMapping("/api/search")
 @RequiredArgsConstructor
 public class SearchController {
 
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
     private final SearchService searchService;
 
     @GetMapping("/jobs")
@@ -30,19 +33,33 @@ public class SearchController {
     public ResponseEntity<Page<CandidateDocument>> searchCandidates(
             @RequestParam(required = false) String q,
             @RequestParam(required = false) String skill,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(searchService.searchCandidates(q, skill, pageable));
     }
 
     @PostMapping("/jobs/index")
-    public ResponseEntity<Void> indexJobManual(@RequestBody JobDocument doc) {
+    public ResponseEntity<Void> indexJobManual(
+            @RequestBody JobDocument doc,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         searchService.indexJob(doc);
         return ResponseEntity.ok().build();
     }
 
     @PostMapping("/candidates/index")
-    public ResponseEntity<Void> indexCandidateManual(@RequestBody CandidateDocument doc) {
+    public ResponseEntity<Void> indexCandidateManual(
+            @RequestBody CandidateDocument doc,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         searchService.indexCandidate(doc);
         return ResponseEntity.ok().build();
+    }
+
+    private void requireRecruiterRole(String role) {
+        if (role == null || !RECRUITER_ROLES.contains(role.trim().toUpperCase())) {
+            throw new SecurityException("Unauthorized: recruiter or admin role required");
+        }
     }
 }

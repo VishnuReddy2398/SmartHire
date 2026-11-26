@@ -11,11 +11,14 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Set;
 
 @RestController
 @RequestMapping("/api/ai")
 @RequiredArgsConstructor
 public class AiController {
+
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
 
     private final ResumeParserService resumeParserService;
     private final JdEnrichmentService jdEnrichmentService;
@@ -30,7 +33,9 @@ public class AiController {
     @PostMapping("/enrich-jd")
     public ResponseEntity<JdEnrichResult> enrichJobDescription(
             @RequestParam String title,
-            @RequestBody String description) {
+            @RequestBody String description,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(jdEnrichmentService.enrichJobDescription(title, description));
     }
 
@@ -41,7 +46,9 @@ public class AiController {
             @RequestParam int candidateExpYears,
             @RequestParam String jobTitle,
             @RequestParam String jobDescription,
-            @RequestParam List<String> requiredSkills) {
+            @RequestParam List<String> requiredSkills,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(matchingService.evaluateMatch(
                 candidateSummary, candidateSkills, candidateExpYears,
                 jobTitle, jobDescription, requiredSkills
@@ -49,7 +56,16 @@ public class AiController {
     }
 
     @PostMapping("/chat")
-    public ResponseEntity<ChatResponse> chatWithRecruiterAgent(@RequestBody ChatRequest request) {
+    public ResponseEntity<ChatResponse> chatWithRecruiterAgent(
+            @RequestBody ChatRequest request,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(recruiterAgent.handleChat(request));
+    }
+
+    private void requireRecruiterRole(String role) {
+        if (role == null || !RECRUITER_ROLES.contains(role.trim().toUpperCase())) {
+            throw new SecurityException("Unauthorized: recruiter or admin role required");
+        }
     }
 }

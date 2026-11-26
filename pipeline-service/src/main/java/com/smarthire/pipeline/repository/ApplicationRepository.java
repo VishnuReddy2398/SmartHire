@@ -14,6 +14,8 @@ import java.util.UUID;
 public interface ApplicationRepository extends JpaRepository<Application, UUID> {
     Optional<Application> findByJobIdAndCandidateId(UUID jobId, UUID candidateId);
     Page<Application> findByJobId(UUID jobId, Pageable pageable);
+    Page<Application> findByJobIdAndCompanyId(UUID jobId, UUID companyId, Pageable pageable);
+    Page<Application> findByCompanyId(UUID companyId, Pageable pageable);
     Page<Application> findByCandidateId(UUID candidateId, Pageable pageable);
     Page<Application> findByCompanyIdAndStatus(UUID companyId, ApplicationStatus status, Pageable pageable);
     boolean existsByJobIdAndCandidateId(UUID jobId, UUID candidateId);

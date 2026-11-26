@@ -138,7 +138,7 @@ resource "aws_eks_cluster" "cluster" {
   vpc_config {
     subnet_ids              = concat(aws_subnet.public[*].id, aws_subnet.private[*].id)
     endpoint_private_access = true
-    endpoint_public_access  = true
+    endpoint_public_access  = var.environment != "prod"
   }
 
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
@@ -227,10 +227,13 @@ resource "aws_db_instance" "postgres" {
   db_name                = "smarthire_auth"
   username               = "smarthire"
   password               = var.db_password
-  db_subnet_group_name   = aws_db_subnet_group.rds.name
-  vpc_security_group_ids = [aws_security_group.rds_sg.id]
-  multi_az               = true
-  skip_final_snapshot    = true
+  db_subnet_group_name      = aws_db_subnet_group.rds.name
+  vpc_security_group_ids    = [aws_security_group.rds_sg.id]
+  multi_az                  = true
+  storage_encrypted         = true
+  deletion_protection       = var.environment == "prod"
+  skip_final_snapshot       = var.environment != "prod"
+  final_snapshot_identifier = "smarthire-postgres-${var.environment}-final"
 }
 
 # -----------------------------------------------------------------------------

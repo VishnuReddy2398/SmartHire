@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -19,12 +20,15 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class JobController {
 
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
     private final JobService jobService;
 
     @PostMapping
     public ResponseEntity<JobResponse> createJob(
             @Valid @RequestBody JobCreateRequest request,
-            @RequestHeader("X-User-Id") String userId) {
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         UUID companyId = UUID.fromString(userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(jobService.createJob(request, companyId));
     }
@@ -32,14 +36,18 @@ public class JobController {
     @PutMapping("/{id}/publish")
     public ResponseEntity<JobResponse> publishJob(
             @PathVariable UUID id,
-            @RequestHeader("X-User-Id") String userId) {
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(jobService.publishJob(id, UUID.fromString(userId)));
     }
 
     @PutMapping("/{id}/close")
     public ResponseEntity<JobResponse> closeJob(
             @PathVariable UUID id,
-            @RequestHeader("X-User-Id") String userId) {
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(jobService.closeJob(id, UUID.fromString(userId)));
     }
 
@@ -56,7 +64,15 @@ public class JobController {
     @GetMapping("/company")
     public ResponseEntity<Page<JobResponse>> listCompanyJobs(
             @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
+        requireRecruiterRole(role);
         return ResponseEntity.ok(jobService.getCompanyJobs(UUID.fromString(userId), pageable));
+    }
+
+    private void requireRecruiterRole(String role) {
+        if (role == null || !RECRUITER_ROLES.contains(role.trim().toUpperCase())) {
+            throw new SecurityException("Unauthorized: recruiter or company role required");
+        }
     }
 }

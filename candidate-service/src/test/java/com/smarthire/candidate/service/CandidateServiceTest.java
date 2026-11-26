@@ -216,4 +216,27 @@ class CandidateServiceTest {
         assertTrue(profile.getSkills().contains("Spring Cloud"));
         verify(profileRepository, times(1)).save(profile);
     }
+
+    @Test
+    @DisplayName("Privacy: Block unauthorized user from accessing PRIVATE candidate profile")
+    void testGetPrivateProfileForbidden() {
+        UUID ownerId = UUID.randomUUID();
+        UUID strangerId = UUID.randomUUID();
+        UUID profileId = UUID.randomUUID();
+
+        CandidateProfile privateProfile = CandidateProfile.builder()
+                .id(profileId)
+                .userId(ownerId)
+                .email("private@test.com")
+                .firstName("Secret")
+                .lastName("User")
+                .profileVisibility(ProfileVisibility.PRIVATE)
+                .experiences(new java.util.ArrayList<>())
+                .build();
+
+        when(profileRepository.findById(profileId)).thenReturn(Optional.of(privateProfile));
+
+        assertThrows(SecurityException.class, () -> candidateService.getProfileById(profileId, strangerId, "RECRUITER"));
+        assertDoesNotThrow(() -> candidateService.getProfileById(profileId, ownerId, "CANDIDATE"));
+    }
 }

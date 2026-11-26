@@ -28,6 +28,8 @@ volumes:
     driver: local
   pgadmin_data:
     driver: local
+  resume_uploads:
+    driver: local
 
 ##############################################################################
 # Networks
@@ -155,6 +157,7 @@ services:
       - smarthire-net
     ports:
       - "${KAFKA_PORT:-9092}:9092"
+      - "29092:29092"
       - "9093:9093"
     depends_on:
       zookeeper:
@@ -164,10 +167,11 @@ services:
       KAFKA_CFG_ZOOKEEPER_CONNECT: zookeeper:2181
       KAFKA_CFG_ZOOKEEPER_CONNECTION_TIMEOUT_MS: 30000
 
-      # Listeners
-      KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_CFG_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      # Listeners (INTERNAL for Docker Compose containers, EXTERNAL for host localhost)
+      KAFKA_CFG_LISTENERS: EXTERNAL://:9092,INTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_CFG_ADVERTISED_LISTENERS: EXTERNAL://localhost:9092,INTERNAL://kafka:29092
+      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: INTERNAL
 
       # Broker settings
       KAFKA_CFG_BROKER_ID: 1
@@ -214,69 +218,21 @@ services:
     command:
       - |
         echo "Creating Kafka topics..."
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic job.events \
-          --partitions 6 \
-          --replication-factor 1 \
-          --config retention.ms=604800000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic candidate.events \
-          --partitions 6 \
-          --replication-factor 1 \
-          --config retention.ms=1209600000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic pipeline.events \
-          --partitions 6 \
-          --replication-factor 1 \
-          --config retention.ms=2592000000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic ai.analysis.requests \
-          --partitions 3 \
-          --replication-factor 1 \
-          --config retention.ms=259200000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic ai.analysis.results \
-          --partitions 3 \
-          --replication-factor 1 \
-          --config retention.ms=604800000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic notification.events \
-          --partitions 6 \
-          --replication-factor 1 \
-          --config retention.ms=172800000 \
-          --config cleanup.policy=delete
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic job.events.DLT \
-          --partitions 3 \
-          --replication-factor 1 \
-          --config retention.ms=604800000
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic candidate.events.DLT \
-          --partitions 3 \
-          --replication-factor 1 \
-          --config retention.ms=604800000
-
-        kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-          --topic pipeline.events.DLT \
-          --partitions 3 \
-          --replication-factor 1 \
-          --config retention.ms=604800000
-
+        for topic in \
+          job.created job.published job.closed \
+          candidate.resume.uploaded ai.resume.parsed \
+          application.created application.shortlisted application.rejected application.hired \
+          ai.match.completed \
+          job.published.DLT application.created.DLT candidate.resume.uploaded.DLT; do
+          kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+            --topic "$topic" \
+            --partitions 6 \
+            --replication-factor 1 \
+            --config retention.ms=604800000 \
+            --config cleanup.policy=delete
+        done
         echo "All Kafka topics created successfully."
-        kafka-topics.sh --bootstrap-server kafka:9092 --list
+        kafka-topics.sh --bootstrap-server kafka:29092 --list
     restart: on-failure
 
   # ──────────────────────────────────────────────────────────────────────────
@@ -295,7 +251,7 @@ services:
         condition: service_healthy
     environment:
       KAFKA_CLUSTERS_0_NAME: smarthire-local
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
       KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
       AUTH_TYPE: "LOGIN_FORM"
       SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USER:-admin}
@@ -477,28 +433,27 @@ services:
             },
             "mappings": {
               "properties": {
-                "jobId": {"type": "keyword"},
-                "tenantId": {"type": "keyword"},
+                "id": {"type": "keyword"},
+                "companyId": {"type": "keyword"},
                 "title": {
                   "type": "text",
-                  "analyzer": "english",
+                  "analyzer": "standard",
                   "fields": {
                     "suggest": {"type": "text", "analyzer": "autocomplete_analyzer"},
                     "keyword": {"type": "keyword"}
                   }
                 },
-                "description": {"type": "text", "analyzer": "english"},
-                "skills": {"type": "keyword"},
-                "location": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
-                "remoteType": {"type": "keyword"},
-                "employmentType": {"type": "keyword"},
-                "experienceLevel": {"type": "keyword"},
+                "description": {"type": "text", "analyzer": "standard"},
+                "requiredSkills": {"type": "keyword"},
+                "niceToHaveSkills": {"type": "keyword"},
+                "location": {"type": "keyword"},
+                "jobType": {"type": "keyword"},
+                "experienceMinYears": {"type": "integer"},
+                "experienceMaxYears": {"type": "integer"},
                 "salaryMin": {"type": "double"},
                 "salaryMax": {"type": "double"},
                 "currency": {"type": "keyword"},
                 "status": {"type": "keyword"},
-                "departmentName": {"type": "keyword"},
-                "publishedAt": {"type": "date"},
                 "createdAt": {"type": "date"}
               }
             }
@@ -516,23 +471,17 @@ services:
             },
             "mappings": {
               "properties": {
-                "candidateId": {"type": "keyword"},
-                "tenantId": {"type": "keyword"},
-                "fullName": {
-                  "type": "text",
-                  "fields": {"keyword": {"type": "keyword"}}
-                },
-                "email": {"type": "keyword"},
+                "id": {"type": "keyword"},
+                "userId": {"type": "keyword"},
+                "firstName": {"type": "text"},
+                "lastName": {"type": "text"},
+                "headline": {"type": "text"},
+                "summary": {"type": "text"},
                 "skills": {"type": "keyword"},
-                "yearsExperience": {"type": "float"},
-                "currentTitle": {"type": "text", "fields": {"keyword": {"type": "keyword"}}},
-                "currentCompany": {"type": "keyword"},
-                "educationLevel": {"type": "keyword"},
-                "locationCity": {"type": "keyword"},
-                "locationCountry": {"type": "keyword"},
-                "summary": {"type": "text", "analyzer": "english"},
-                "aiScore": {"type": "float"},
-                "createdAt": {"type": "date"}
+                "experienceYears": {"type": "integer"},
+                "currentLocation": {"type": "keyword"},
+                "openToRelocation": {"type": "boolean"},
+                "profileVisibility": {"type": "keyword"}
               }
             }
           }'
@@ -540,6 +489,222 @@ services:
         echo ""
         echo "Elasticsearch indexes created successfully."
     restart: on-failure
+
+  ##############################################################################
+  # APPLICATION STACK (docker compose --profile app up -d --build)
+  ##############################################################################
+  auth-service:
+    profiles: ["app"]
+    build:
+      context: ../auth-service
+    container_name: smarthire-auth-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-smarthire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  api-gateway:
+    profiles: ["app"]
+    build:
+      context: ../api-gateway
+    container_name: smarthire-api-gateway
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8080:8080"
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+      AUTH_SERVICE_HOST: auth-service
+      JOB_SERVICE_HOST: job-service
+      CANDIDATE_SERVICE_HOST: candidate-service
+      PIPELINE_SERVICE_HOST: pipeline-service
+      NOTIFICATION_SERVICE_HOST: notification-service
+      SEARCH_SERVICE_HOST: search-service
+      AI_SERVICE_HOST: ai-service
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://localhost:80}
+
+  job-service:
+    profiles: ["app"]
+    build:
+      context: ../job-service
+    container_name: smarthire-job-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-smarthire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  candidate-service:
+    profiles: ["app"]
+    build:
+      context: ../candidate-service
+    container_name: smarthire-candidate-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8083:8083"
+    volumes:
+      - resume_uploads:/var/smarthire/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-smarthire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RESUME_STORAGE_DIR: /var/smarthire/uploads
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  pipeline-service:
+    profiles: ["app"]
+    build:
+      context: ../pipeline-service
+    container_name: smarthire-pipeline-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8084:8084"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-smarthire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  notification-service:
+    profiles: ["app"]
+    build:
+      context: ../notification-service
+    container_name: smarthire-notification-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8085:8085"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: ${POSTGRES_USER:-smarthire}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_USERNAME: ${RABBITMQ_USER:-smarthire}
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-rabbit_secret_change_me}
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  search-service:
+    profiles: ["app"]
+    build:
+      context: ../search-service
+    container_name: smarthire-search-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8086:8086"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      ELASTICSEARCH_URIS: http://elasticsearch:9200
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  ai-service:
+    profiles: ["app"]
+    build:
+      context: ../ai-service
+    container_name: smarthire-ai-service
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "8087:8087"
+    volumes:
+      - resume_uploads:/var/smarthire/uploads
+    depends_on:
+      kafka:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    environment:
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      QDRANT_HOST: qdrant
+      SEARCH_SERVICE_URL: http://search-service:8086
+      RESUME_STORAGE_DIR: /var/smarthire/uploads
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-free-tier-key}
+      JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
+
+  frontend:
+    profiles: ["app"]
+    build:
+      context: ../frontend
+    container_name: smarthire-frontend
+    restart: unless-stopped
+    networks:
+      - smarthire-net
+    ports:
+      - "80:80"
+    depends_on:
+      - api-gateway
 
   ##############################################################################
   # OPTIONAL: pgAdmin (uncomment to enable)

@@ -90,4 +90,32 @@ class ResumeUploadKafkaConsumerTest {
         assertDoesNotThrow(() -> consumer.onResumeUploaded(malformedJson));
         verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
     }
+
+    @Test
+    @DisplayName("Should resolve and extract text from real resume file on shared storage")
+    void testOnResumeUploadedReadsRealFileOnDisk() throws Exception {
+        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory("smarthire-test-uploads");
+        java.nio.file.Path resumeFile = tempDir.resolve("real_cv.txt");
+        java.nio.file.Files.writeString(resumeFile, "Senior Distributed Java Engineer");
+        ReflectionTestUtils.setField(consumer, "uploadDir", tempDir.toString());
+
+        when(resumeParserService.extractTextFromFile(any())).thenReturn("Senior Distributed Java Engineer");
+        when(resumeParserService.parseResumeText("Senior Distributed Java Engineer")).thenReturn(new ResumeParseResult(
+                "Alex", null, null, "Senior Engineer", "Summary", List.of("Java"), 6, List.of(), List.of()
+        ));
+
+        String json = """
+                {
+                  "candidateId": "cand-real-file",
+                  "fileKey": "real_cv.txt",
+                  "originalFilename": "real_cv.txt"
+                }
+                """;
+        consumer.onResumeUploaded(json);
+
+        verify(resumeParserService, times(1)).extractTextFromFile(any());
+        verify(kafkaTemplate, times(1)).send(eq("ai.resume.parsed"), eq("cand-real-file"), anyString());
+        java.nio.file.Files.deleteIfExists(resumeFile);
+        java.nio.file.Files.deleteIfExists(tempDir);
+    }
 }

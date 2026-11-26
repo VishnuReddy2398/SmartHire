@@ -1,0 +1,46 @@
+{
+  "rabbit_version": "3.13",
+  "vhosts": [
+    { "name": "/smarthire" }
+  ],
+  "users": [
+    {
+      "name": "smarthire",
+      "password": "rabbit_secret_change_me",
+      "tags": "administrator"
+    }
+  ],
+  "permissions": [
+    {
+      "user": "smarthire",
+      "vhost": "/smarthire",
+      "configure": ".*",
+      "write": ".*",
+      "read": ".*"
+    }
+  ],
+  "exchanges": [
+    { "name": "notification.direct", "vhost": "/smarthire", "type": "direct", "durable": true, "auto_delete": false },
+    { "name": "notification.dlx", "vhost": "/smarthire", "type": "direct", "durable": true, "auto_delete": false }
+  ],
+  "queues": [
+    {
+      "name": "email.queue",
+      "vhost": "/smarthire",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-dead-letter-exchange": "notification.dlx",
+        "x-dead-letter-routing-key": "dlq.routing.key",
+        "x-message-ttl": 86400000
+      }
+    },
+    { "name": "inapp.queue", "vhost": "/smarthire", "durable": true, "auto_delete": false },
+    { "name": "notification.dlq", "vhost": "/smarthire", "durable": true, "auto_delete": false }
+  ],
+  "bindings": [
+    { "source": "notification.direct", "vhost": "/smarthire", "destination": "email.queue", "destination_type": "queue", "routing_key": "email.send" },
+    { "source": "notification.direct", "vhost": "/smarthire", "destination": "inapp.queue", "destination_type": "queue", "routing_key": "inapp.send" },
+    { "source": "notification.dlx", "vhost": "/smarthire", "destination": "notification.dlq", "destination_type": "queue", "routing_key": "dlq.routing.key" }
+  ]
+}

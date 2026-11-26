@@ -11,15 +11,41 @@ image:
   tag: "1.0.0"
   pullPolicy: IfNotPresent
 
-# ConfigMap shared environment variables
+# ConfigMap shared non-secret environment variables
 config:
   springProfiles: prod
+  postgresHost: "postgres-service"
+  postgresPort: "5432"
+  postgresUser: "smarthire"
   kafkaBootstrapServers: "kafka-service:9092"
   rabbitmqHost: "rabbitmq-service"
   rabbitmqPort: "5672"
+  rabbitmqUsername: "smarthire"
+  rabbitmqVhost: "/smarthire"
   redisHost: "redis-service"
   redisPort: "6379"
+  elasticsearchHost: "elasticsearch-service"
+  elasticsearchPort: "9200"
   elasticsearchUris: "http://elasticsearch-service:9200"
+  resumeStorageDir: "/var/smarthire/uploads"
+  corsAllowedOrigins: "https://smarthire.ai"
+  authServiceHost: "auth-service"
+  jobServiceHost: "job-service"
+  candidateServiceHost: "candidate-service"
+  pipelineServiceHost: "pipeline-service"
+  notificationServiceHost: "notification-service"
+  searchServiceHost: "search-service"
+  aiServiceHost: "ai-service"
+
+# Override these via external Secret Manager / --set in CI/CD, never commit real prod secrets!
+secrets:
+  postgresPassword: "CHANGE_ME_IN_PROD"
+  redisPassword: "CHANGE_ME_IN_PROD"
+  rabbitmqPassword: "CHANGE_ME_IN_PROD"
+  jwtSecret: "CHANGE_ME_256_BIT_PRODUCTION_SECRET_KEY_MINIMUM_32_CHARS"
+  openrouterApiKey: ""
+  mailUsername: ""
+  mailPassword: ""
 
 services:
   apiGateway:

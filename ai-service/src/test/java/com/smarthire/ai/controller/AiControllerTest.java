@@ -51,7 +51,9 @@ class AiControllerTest {
 
     @BeforeEach
     void setUp() {
-        mockMvc = MockMvcBuilders.standaloneSetup(aiController).build();
+        mockMvc = MockMvcBuilders.standaloneSetup(aiController)
+                .setControllerAdvice(new com.smarthire.ai.exception.GlobalExceptionHandler())
+                .build();
     }
 
     @Test
@@ -97,6 +99,7 @@ class AiControllerTest {
                 .thenReturn(result);
 
         mockMvc.perform(post("/api/ai/enrich-jd")
+                        .header("X-User-Role", "RECRUITER")
                         .param("title", "Senior Backend Engineer")
                         .contentType(MediaType.TEXT_PLAIN)
                         .content("We are seeking an engineer with 5+ years Java and Kafka experience"))
@@ -125,6 +128,7 @@ class AiControllerTest {
                 .thenReturn(result);
 
         mockMvc.perform(post("/api/ai/match")
+                        .header("X-User-Role", "RECRUITER")
                         .param("candidateSummary", "Senior backend developer")
                         .param("candidateSkills", "Java", "Kafka")
                         .param("candidateExpYears", "6")
@@ -154,6 +158,7 @@ class AiControllerTest {
         when(recruiterAgent.handleChat(any(ChatRequest.class))).thenReturn(response);
 
         mockMvc.perform(post("/api/ai/chat")
+                        .header("X-User-Role", "RECRUITER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -162,5 +167,20 @@ class AiControllerTest {
                 .andExpect(jsonPath("$.toolsInvoked[0]").value("advanceApplicationStage"));
 
         verify(recruiterAgent, times(1)).handleChat(any(ChatRequest.class));
+    }
+
+    @Test
+    @DisplayName("POST /api/ai/chat should return 403 Forbidden for CANDIDATE role")
+    void testChatForbiddenForCandidate() throws Exception {
+        ChatRequest request = new ChatRequest("conv-999", "Show private candidates", "job-1");
+
+        mockMvc.perform(post("/api/ai/chat")
+                        .header("X-User-Role", "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(recruiterAgent, never()).handleChat(any());
     }
 }

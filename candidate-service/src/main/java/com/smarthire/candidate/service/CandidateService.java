@@ -110,6 +110,24 @@ public class CandidateService {
         return mapToResponse(profile);
     }
 
+    public CandidateProfileResponse getProfileById(UUID id, UUID requesterId, String role) {
+        CandidateProfile profile = profileRepository.findById(id)
+                .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
+
+        boolean isOwner = requesterId != null && requesterId.equals(profile.getUserId());
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        boolean isRecruiter = "RECRUITER".equalsIgnoreCase(role) || "COMPANY".equalsIgnoreCase(role);
+
+        com.smarthire.candidate.entity.ProfileVisibility visibility = profile.getProfileVisibility();
+        if (visibility == com.smarthire.candidate.entity.ProfileVisibility.PRIVATE && !isOwner && !isAdmin) {
+            throw new SecurityException("This candidate profile is private");
+        }
+        if (visibility == com.smarthire.candidate.entity.ProfileVisibility.RECRUITER_ONLY && !isOwner && !isAdmin && !isRecruiter) {
+            throw new SecurityException("Unauthorized: profile visible to recruiters only");
+        }
+        return mapToResponse(profile);
+    }
+
     @Transactional
     public void recordResumeUploaded(UUID userId, String fileKey, String originalFilename) {
         CandidateProfile profile = profileRepository.findByUserId(userId)

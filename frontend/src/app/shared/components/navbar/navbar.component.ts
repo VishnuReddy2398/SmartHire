@@ -18,16 +18,16 @@ import { AuthService } from '../../../core/services/auth.service';
           <a routerLink="/jobs" routerLinkActive="active">Browse Jobs</a>
 
           @if (authService.isAuthenticated()) {
-            @if (authService.getRole() === 'RECRUITER' || authService.getRole() === 'ADMIN') {
+            @if (authService.getRole() === 'RECRUITER' || authService.getRole() === 'COMPANY' || authService.getRole() === 'ADMIN') {
               <a routerLink="/recruiter/pipeline" routerLinkActive="active">Kanban Pipeline</a>
               <a routerLink="/jobs/create" routerLinkActive="active">Post Job</a>
+              <a routerLink="/ai-chat" routerLinkActive="active" class="ai-nav-link">
+                <span>🤖</span> AI Assistant
+              </a>
             }
             @if (authService.getRole() === 'CANDIDATE') {
               <a routerLink="/candidate/profile" routerLinkActive="active">My Profile & CV</a>
             }
-            <a routerLink="/ai-chat" routerLinkActive="active" class="ai-nav-link">
-              <span>🤖</span> AI Assistant
-            </a>
 
             <div class="user-meta">
               <span class="user-role-badge" [class.recruiter]="authService.getRole() === 'RECRUITER'">

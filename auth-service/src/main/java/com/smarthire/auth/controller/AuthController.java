@@ -7,6 +7,8 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.UUID;
@@ -27,7 +29,10 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(
             @Valid @RequestBody LoginRequest request,
             HttpServletRequest httpRequest) {
-        String ipAddress = httpRequest.getRemoteAddr();
+        String forwardedFor = httpRequest.getHeader("X-Forwarded-For");
+        String ipAddress = (forwardedFor != null && !forwardedFor.isBlank())
+                ? forwardedFor.split(",")[0].trim()
+                : httpRequest.getRemoteAddr();
         String userAgent = httpRequest.getHeader("User-Agent");
         return ResponseEntity.ok(authService.login(request, ipAddress, userAgent));
     }
@@ -40,14 +45,28 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(
             @RequestHeader(value = "Authorization", required = false) String authHeader,
-            @RequestHeader(value = "X-User-Id", required = false) String userId) {
-        UUID uid = (userId != null) ? UUID.fromString(userId) : null;
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            Authentication authentication) {
+        UUID uid = resolveUserId(authentication, userId);
         authService.logout(authHeader, uid);
         return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me")
-    public ResponseEntity<UserDto> getProfile(@RequestHeader("X-User-Id") String userId) {
-        return ResponseEntity.ok(authService.getUserProfile(UUID.fromString(userId)));
+    public ResponseEntity<UserDto> getProfile(
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
+            Authentication authentication) {
+        UUID uid = resolveUserId(authentication, userId);
+        if (uid == null) {
+            throw new SecurityException("Missing authenticated user identity");
+        }
+        return ResponseEntity.ok(authService.getUserProfile(uid));
+    }
+
+    private UUID resolveUserId(Authentication authentication, String headerUserId) {
+        if (authentication instanceof JwtAuthenticationToken jwtAuth) {
+            return UUID.fromString(jwtAuth.getToken().getSubject());
+        }
+        return (headerUserId != null && !headerUserId.isBlank()) ? UUID.fromString(headerUserId) : null;
     }
 }

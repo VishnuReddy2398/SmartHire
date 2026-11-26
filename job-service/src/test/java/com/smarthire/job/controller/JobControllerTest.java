@@ -93,11 +93,34 @@ class JobControllerTest {
 
         mockMvc.perform(post("/api/jobs")
                         .header("X-User-Id", companyId.toString())
+                        .header("X-User-Role", "RECRUITER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.title").value("Lead Java Architect"))
                 .andExpect(jsonPath("$.status").value("DRAFT"));
+    }
+
+    @Test
+    @DisplayName("POST /api/jobs should return 403 Forbidden when CANDIDATE attempts to create job")
+    void testCreateJobForbiddenForCandidate() throws Exception {
+        UUID userId = UUID.randomUUID();
+        JobCreateRequest request = new JobCreateRequest(
+                "Lead Java Architect",
+                "Design scalable distributed cloud microservices",
+                List.of("Java"), List.of(), "Munich", JobType.FULL_TIME,
+                5, 10, null, null, "EUR"
+        );
+
+        mockMvc.perform(post("/api/jobs")
+                        .header("X-User-Id", userId.toString())
+                        .header("X-User-Role", "CANDIDATE")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(jobService, never()).createJob(any(), any());
     }
 
     @Test
@@ -115,7 +138,8 @@ class JobControllerTest {
         when(jobService.publishJob(jobId, companyId)).thenReturn(response);
 
         mockMvc.perform(put("/api/jobs/" + jobId + "/publish")
-                        .header("X-User-Id", companyId.toString()))
+                        .header("X-User-Id", companyId.toString())
+                        .header("X-User-Role", "RECRUITER"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("ACTIVE"));
     }
@@ -130,7 +154,8 @@ class JobControllerTest {
                 .thenThrow(new SecurityException("Unauthorized: company does not own this job"));
 
         mockMvc.perform(put("/api/jobs/" + jobId + "/close")
-                        .header("X-User-Id", otherCompanyId.toString()))
+                        .header("X-User-Id", otherCompanyId.toString())
+                        .header("X-User-Role", "RECRUITER"))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403))
                 .andExpect(jsonPath("$.message").value("Unauthorized: company does not own this job"));
@@ -156,5 +181,23 @@ class JobControllerTest {
 
         mockMvc.perform(get("/api/jobs"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("GET /api/jobs/company should return company jobs for RECRUITER and 403 for CANDIDATE")
+    void testListCompanyJobs() throws Exception {
+        UUID companyId = UUID.randomUUID();
+        when(jobService.getCompanyJobs(eq(companyId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 10), 0));
+
+        mockMvc.perform(get("/api/jobs/company")
+                        .header("X-User-Id", companyId.toString())
+                        .header("X-User-Role", "RECRUITER"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/jobs/company")
+                        .header("X-User-Id", companyId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden());
     }
 }

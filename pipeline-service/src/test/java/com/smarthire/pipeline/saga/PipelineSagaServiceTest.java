@@ -261,4 +261,79 @@ class PipelineSagaServiceTest {
         assertEquals(ApplicationStatus.OFFER_ACCEPTED, res.status());
         verify(kafkaTemplate, times(1)).send(eq("application.hired"), eq(appId.toString()), anyString());
     }
+
+    @Test
+    @DisplayName("RBAC Security: Block candidate from shortlisting themselves")
+    void testCandidateCannotShortlistSelf() {
+        UUID appId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .candidateId(candidateId)
+                .companyId(UUID.randomUUID())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+
+        assertThrows(SecurityException.class, () ->
+                sagaService.transitionStatus(appId, ApplicationStatus.SHORTLISTED, "Self promote", "CANDIDATE", candidateId));
+        verify(applicationRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("RBAC Security: Block recruiter from modifying another company's application")
+    void testRecruiterCannotTransitionUnownedCompanyApp() {
+        UUID appId = UUID.randomUUID();
+        UUID ownerCompany = UUID.randomUUID();
+        UUID otherRecruiter = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .candidateId(UUID.randomUUID())
+                .companyId(ownerCompany)
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+
+        assertThrows(SecurityException.class, () ->
+                sagaService.transitionStatus(appId, ApplicationStatus.REJECTED, "Hack", "RECRUITER", otherRecruiter));
+    }
+
+    @Test
+    @DisplayName("RBAC Security: Allow candidate to withdraw own application")
+    void testCandidateWithdrawSuccess() {
+        UUID appId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        Application app = Application.builder()
+                .id(appId)
+                .candidateId(candidateId)
+                .companyId(UUID.randomUUID())
+                .status(ApplicationStatus.APPLIED)
+                .build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> i.getArgument(0));
+
+        ApplicationResponse res = sagaService.transitionStatus(appId, ApplicationStatus.WITHDRAWN, "Accepted elsewhere", "CANDIDATE", candidateId);
+        assertEquals(ApplicationStatus.WITHDRAWN, res.status());
+    }
+
+    @Test
+    @DisplayName("Audit History: Allow owner/recruiter/admin and block unauthorized stranger")
+    void testGetApplicationHistoryOwnership() {
+        UUID appId = UUID.randomUUID();
+        UUID candId = UUID.randomUUID();
+        UUID compId = UUID.randomUUID();
+        UUID strangerId = UUID.randomUUID();
+        Application app = Application.builder().id(appId).candidateId(candId).companyId(compId).build();
+
+        when(applicationRepository.findById(appId)).thenReturn(Optional.of(app));
+        when(eventRepository.findByApplicationIdOrderByCreatedAtAsc(appId)).thenReturn(java.util.List.of());
+
+        assertNotNull(sagaService.getApplicationHistory(appId, candId, "CANDIDATE"));
+        assertNotNull(sagaService.getApplicationHistory(appId, compId, "RECRUITER"));
+        assertNotNull(sagaService.getApplicationHistory(appId, strangerId, "ADMIN"));
+        assertThrows(SecurityException.class, () -> sagaService.getApplicationHistory(appId, strangerId, "CANDIDATE"));
+    }
 }

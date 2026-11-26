@@ -157,4 +157,20 @@ class CandidateControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.error").value("File is empty"));
     }
+
+    @Test
+    @DisplayName("GET /api/candidates/{id} should return 403 Forbidden when accessing PRIVATE profile without permission")
+    void testGetProfileByIdForbidden() throws Exception {
+        UUID profileId = UUID.randomUUID();
+        UUID requesterId = UUID.randomUUID();
+
+        when(candidateService.getProfileById(profileId, requesterId, "CANDIDATE"))
+                .thenThrow(new SecurityException("This candidate profile is private"));
+
+        mockMvc.perform(get("/api/candidates/" + profileId)
+                        .header("X-User-Id", requesterId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+    }
 }

@@ -5,10 +5,15 @@ import com.smarthire.candidate.dto.CandidateProfileResponse;
 import com.smarthire.candidate.service.CandidateService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.util.Map;
 import java.util.UUID;
 
@@ -16,17 +21,15 @@ import java.util.UUID;
  * ====================================================================================
  * ARCHITECTURAL PATTERN: SECURE MULTIPART INGESTION & BOUNDARY DEFENSE
  * ====================================================================================
- * 
+ *
  * 1. PATH TRAVERSAL DEFENSE:
- *    - Attack: Malicious filenames containing directory escape sequences (e.g. "../../etc/passwd")
- *      can overwrite sensitive host files or escape the upload root.
- *    - Defense: Filenames are sanitized with regex [^a-zA-Z0-9._-] -> "_" and prefixed with UUIDs.
- * 
+ *    - Sanitizes filenames with [^a-zA-Z0-9._-] and writes inside configured upload root.
+ *
  * 2. MIME & EXTENSION VALIDATION:
  *    - Whitelists only verified resume document types (.pdf, .docx, .doc).
- * 
- * 3. REVERSE-PROXY BUFFER PROTECTION:
- *    - Enforces hard 10MB memory/file size limit before disk persistence.
+ *
+ * 3. SHARED STORAGE & SIZE CAP:
+ *    - Enforces 10MB limit and persists into shared PVC / Docker volume (`smarthire.storage.upload-dir`).
  * ====================================================================================
  */
 @RestController
@@ -35,6 +38,9 @@ import java.util.UUID;
 public class CandidateController {
 
     private final CandidateService candidateService;
+
+    @Value("${smarthire.storage.upload-dir:${java.io.tmpdir}/smarthire-uploads}")
+    private String uploadDir;
 
     @PostMapping("/profile")
     public ResponseEntity<CandidateProfileResponse> saveProfile(
@@ -53,8 +59,11 @@ public class CandidateController {
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<CandidateProfileResponse> getProfileById(@PathVariable UUID id) {
-        return ResponseEntity.ok(candidateService.getProfileById(id));
+    public ResponseEntity<CandidateProfileResponse> getProfileById(
+            @PathVariable UUID id,
+            @RequestHeader("X-User-Id") String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        return ResponseEntity.ok(candidateService.getProfileById(id, UUID.fromString(requesterId), role));
     }
 
     @PostMapping("/resume/upload")
@@ -65,7 +74,6 @@ public class CandidateController {
             return ResponseEntity.badRequest().body(Map.of("error", "File is empty"));
         }
 
-        // Max 10MB limit enforcement
         if (file.getSize() > 10 * 1024 * 1024) {
             return ResponseEntity.badRequest().body(Map.of("error", "File size exceeds 10MB limit"));
         }
@@ -75,7 +83,6 @@ public class CandidateController {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid file name"));
         }
 
-        // Sanitize filename to prevent Path Traversal
         String sanitizedFilename = originalFilename.replaceAll("[^a-zA-Z0-9._-]", "_");
         String lowerName = sanitizedFilename.toLowerCase();
         if (!lowerName.endsWith(".pdf") && !lowerName.endsWith(".docx") && !lowerName.endsWith(".doc")) {
@@ -83,15 +90,22 @@ public class CandidateController {
         }
 
         UUID uid = UUID.fromString(userId);
-        String fileKey = "resumes/" + uid + "/" + UUID.randomUUID() + "_" + sanitizedFilename;
+        String storedFilename = UUID.randomUUID() + "_" + sanitizedFilename;
+        String fileKey;
         try {
-            java.nio.file.Path baseDir = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "smarthire-uploads", "resumes", uid.toString());
-            java.nio.file.Files.createDirectories(baseDir);
-            java.nio.file.Path destination = baseDir.resolve(sanitizedFilename);
-            java.nio.file.Files.copy(file.getInputStream(), destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            String baseRoot = (uploadDir != null && !uploadDir.isBlank())
+                    ? uploadDir
+                    : System.getProperty("java.io.tmpdir") + "/smarthire-uploads";
+            Path baseDir = Paths.get(baseRoot, "resumes", uid.toString()).normalize();
+            Files.createDirectories(baseDir);
+            Path destination = baseDir.resolve(storedFilename).normalize();
+            if (!destination.startsWith(baseDir)) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Invalid file path"));
+            }
+            Files.copy(file.getInputStream(), destination, StandardCopyOption.REPLACE_EXISTING);
             fileKey = destination.toAbsolutePath().toString();
-        } catch (Exception ignored) {
-            // Fall back to logical fileKey
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to persist uploaded resume file", e);
         }
 
         candidateService.recordResumeUploaded(uid, fileKey, sanitizedFilename);

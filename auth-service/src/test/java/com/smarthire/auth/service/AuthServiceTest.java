@@ -114,6 +114,21 @@ class AuthServiceTest {
     }
 
     @Test
+    @DisplayName("Security: Reject self-registration with ADMIN role")
+    void testRegisterAdminForbidden() {
+        RegisterRequest request = new RegisterRequest(
+                "hacker@test.com",
+                "Password123!",
+                "Bad",
+                "Actor",
+                Role.ADMIN
+        );
+
+        assertThrows(SecurityException.class, () -> authService.register(request));
+        verify(userRepository, never()).save(any());
+    }
+
+    @Test
     @DisplayName("Should rotate refresh token on valid refresh request")
     void testRefreshTokenRotation() {
         UUID userId = UUID.randomUUID();
@@ -158,5 +173,90 @@ class AuthServiceTest {
 
         assertTrue(ex.getMessage().contains("Account temporarily locked"));
         verify(authenticationManager, never()).authenticate(any());
+    }
+
+    @Test
+    @DisplayName("Should authenticate valid user, clear failed attempts, audit login, and issue tokens")
+    void testLoginSuccess() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder()
+                .id(userId)
+                .email("alex@test.com")
+                .role(Role.RECRUITER)
+                .build();
+
+        when(valueOperations.get("login:attempts:alex@test.com")).thenReturn(null);
+        when(userRepository.findByEmail("alex@test.com")).thenReturn(Optional.of(user));
+        when(jwtTokenProvider.generateAccessToken(user)).thenReturn("jwt_access");
+        when(jwtTokenProvider.getAccessTokenExpirationMs()).thenReturn(900000L);
+        when(refreshTokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        AuthResponse response = authService.login(new LoginRequest("  Alex@Test.com ", "Pass123!"), "10.0.0.1", "Mozilla");
+
+        assertEquals("jwt_access", response.accessToken());
+        verify(redisTemplate, times(1)).delete("login:attempts:alex@test.com");
+        verify(loginAuditRepository, times(1)).save(argThat(a -> a.isSuccess() && a.getIpAddress().equals("10.0.0.1")));
+    }
+
+    @Test
+    @DisplayName("Should record failed attempt in Redis and save failed LoginAudit on BadCredentialsException")
+    void testLoginBadCredentials() {
+        when(valueOperations.get("login:attempts:user@test.com")).thenReturn("0");
+        when(authenticationManager.authenticate(any())).thenThrow(
+                new org.springframework.security.authentication.BadCredentialsException("bad"));
+        when(valueOperations.increment("login:attempts:user@test.com")).thenReturn(1L);
+
+        assertThrows(org.springframework.security.authentication.BadCredentialsException.class,
+                () -> authService.login(new LoginRequest("user@test.com", "wrong"), "1.2.3.4", "curl"));
+
+        verify(redisTemplate, times(1)).expire(eq("login:attempts:user@test.com"), any());
+        verify(loginAuditRepository, times(1)).save(argThat(a -> !a.isSuccess()));
+    }
+
+    @Test
+    @DisplayName("Should blacklist JWT in Redis and revoke all user refresh tokens on logout")
+    void testLogoutBlacklistsAndRevokes() {
+        UUID userId = UUID.randomUUID();
+        when(jwtTokenProvider.getAccessTokenExpirationMs()).thenReturn(900000L);
+
+        authService.logout("Bearer my_secret_jwt", userId);
+
+        verify(valueOperations, times(1)).set(eq("blacklist:my_secret_jwt"), eq("revoked"), any());
+        verify(refreshTokenRepository, times(1)).revokeAllByUserId(userId);
+    }
+
+    @Test
+    @DisplayName("Should retrieve UserDto profile or throw IllegalArgumentException when missing")
+    void testGetUserProfile() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder()
+                .id(userId)
+                .email("me@test.com")
+                .firstName("Me")
+                .lastName("User")
+                .role(Role.CANDIDATE)
+                .enabled(true)
+                .build();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        UserDto dto = authService.getUserProfile(userId);
+        assertEquals("me@test.com", dto.email());
+
+        UUID missingId = UUID.randomUUID();
+        when(userRepository.findById(missingId)).thenReturn(Optional.empty());
+        assertThrows(IllegalArgumentException.class, () -> authService.getUserProfile(missingId));
+    }
+
+    @Test
+    @DisplayName("Should reject revoked or expired refresh tokens")
+    void testRefreshRevokedToken() {
+        RefreshToken revoked = RefreshToken.builder()
+                .token("revoked_tok")
+                .revoked(true)
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        when(refreshTokenRepository.findByToken("revoked_tok")).thenReturn(Optional.of(revoked));
+
+        assertThrows(IllegalArgumentException.class, () -> authService.refresh(new RefreshRequest("revoked_tok")));
     }
 }

@@ -110,10 +110,25 @@ public class PipelineSagaService {
         return mapToResponse(application);
     }
 
+    private static final java.util.Set<ApplicationStatus> CANDIDATE_ACTIONS = java.util.Set.of(
+            ApplicationStatus.WITHDRAWN,
+            ApplicationStatus.OFFER_ACCEPTED,
+            ApplicationStatus.OFFER_DECLINED
+    );
+
     @Transactional
     public ApplicationResponse transitionStatus(UUID applicationId, ApplicationStatus targetStatus, String reason, String actor) {
+        return transitionStatus(applicationId, targetStatus, reason, actor, null);
+    }
+
+    @Transactional
+    public ApplicationResponse transitionStatus(UUID applicationId, ApplicationStatus targetStatus, String reason, String actorRole, UUID actorUserId) {
         Application application = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new IllegalArgumentException("Application not found: " + applicationId));
+
+        if (actorUserId != null) {
+            enforceTransitionAuthorization(application, targetStatus, actorRole, actorUserId);
+        }
 
         ApplicationStatus currentStatus = application.getStatus();
 
@@ -131,7 +146,7 @@ public class PipelineSagaService {
         }
 
         application = applicationRepository.save(application);
-        recordHistory(applicationId, currentStatus, targetStatus, actor, reason);
+        recordHistory(applicationId, currentStatus, targetStatus, actorRole, reason);
 
         // Notify downstream systems (Kafka)
         if (targetStatus == ApplicationStatus.SHORTLISTED) {
@@ -143,6 +158,7 @@ public class PipelineSagaService {
         } else if (targetStatus == ApplicationStatus.REJECTED) {
             publishEvent(applicationRejectedTopic, applicationId, Map.of(
                     "applicationId", applicationId.toString(),
+                    "candidateId", application.getCandidateId() != null ? application.getCandidateId().toString() : "",
                     "reason", reason != null ? reason : "Not selected"
             ));
         } else if (targetStatus == ApplicationStatus.OFFER_ACCEPTED) {
@@ -230,6 +246,46 @@ public class PipelineSagaService {
         } catch (Exception e) {
             log.error("Failed to publish Kafka event to {}: {}", topic, e.getMessage());
         }
+    }
+
+    public java.util.List<ApplicationEvent> getApplicationHistory(UUID applicationId, UUID actorUserId, String role) {
+        Application application = applicationRepository.findById(applicationId)
+                .orElseThrow(() -> new IllegalArgumentException("Application not found: " + applicationId));
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        boolean isOwner = actorUserId.equals(application.getCandidateId()) || actorUserId.equals(application.getCompanyId());
+        if (!isAdmin && !isOwner) {
+            throw new SecurityException("Unauthorized to view events for application " + applicationId);
+        }
+        return eventRepository.findByApplicationIdOrderByCreatedAtAsc(applicationId);
+    }
+
+    private void enforceTransitionAuthorization(Application application, ApplicationStatus targetStatus, String actorRole, UUID actorUserId) {
+        if (actorRole == null || actorRole.isBlank()) {
+            throw new SecurityException("Missing user role");
+        }
+        String normalizedRole = actorRole.trim().toUpperCase();
+        if ("ADMIN".equals(normalizedRole)) {
+            return;
+        }
+        if ("CANDIDATE".equals(normalizedRole)) {
+            if (!actorUserId.equals(application.getCandidateId())) {
+                throw new SecurityException("Unauthorized: candidate does not own this application");
+            }
+            if (!CANDIDATE_ACTIONS.contains(targetStatus)) {
+                throw new SecurityException("Unauthorized: candidates cannot move applications to " + targetStatus);
+            }
+            return;
+        }
+        if ("RECRUITER".equals(normalizedRole) || "COMPANY".equals(normalizedRole)) {
+            if (CANDIDATE_ACTIONS.contains(targetStatus)) {
+                throw new SecurityException("Unauthorized: only candidates can perform " + targetStatus);
+            }
+            if (application.getCompanyId() != null && !actorUserId.equals(application.getCompanyId())) {
+                throw new SecurityException("Unauthorized: recruiter/company does not own this application");
+            }
+            return;
+        }
+        throw new SecurityException("Unauthorized role: " + actorRole);
     }
 
     public ApplicationResponse mapToResponse(Application a) {

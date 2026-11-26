@@ -154,16 +154,16 @@ export class JobCreateComponent {
     if (!this.description) return;
     this.enriching = true;
 
-    this.http.post<any>('/api/ai/enrich-jd?title=' + encodeURIComponent(this.title), this.description).subscribe({
+    this.http.post<any>('/api/ai/enrich-jd?title=' + encodeURIComponent(this.title || 'Engineer'), this.description).subscribe({
       next: (res) => {
         this.enriching = false;
         if (res.requiredSkills && res.requiredSkills.length > 0) {
           this.skillsInput = res.requiredSkills.join(', ');
         }
       },
-      error: () => {
+      error: (err) => {
         this.enriching = false;
-        this.skillsInput = 'Java 17, Spring Boot 3, Kafka, PostgreSQL, Docker, Microservices';
+        alert(err?.error?.message || 'AI enrichment is temporarily unavailable.');
       }
     });
   }
@@ -172,7 +172,7 @@ export class JobCreateComponent {
     if (!this.title || !this.description || !this.location) return;
     this.submitting = true;
 
-    const skills = this.skillsInput ? this.skillsInput.split(',').map(s => s.trim()) : ['Java'];
+    const skills = this.skillsInput ? this.skillsInput.split(',').map(s => s.trim()).filter(Boolean) : ['Java'];
 
     const payload = {
       title: this.title,
@@ -187,15 +187,21 @@ export class JobCreateComponent {
     };
 
     this.jobService.createJob(payload).subscribe({
-      next: () => {
-        this.submitting = false;
-        alert('Job published! Transactional Outbox wrote job.published event to Kafka.');
-        this.router.navigate(['/jobs']);
+      next: (created) => {
+        this.jobService.publishJob(created.id).subscribe({
+          next: () => {
+            this.submitting = false;
+            this.router.navigate(['/jobs']);
+          },
+          error: () => {
+            this.submitting = false;
+            this.router.navigate(['/jobs']);
+          }
+        });
       },
-      error: () => {
+      error: (err) => {
         this.submitting = false;
-        alert('Job created in mock/demo mode.');
-        this.router.navigate(['/jobs']);
+        alert(err?.error?.message || 'Failed to publish job. Please check your credentials and try again.');
       }
     });
   }

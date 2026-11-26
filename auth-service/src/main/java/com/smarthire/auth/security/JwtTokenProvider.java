@@ -44,7 +44,7 @@ public class JwtTokenProvider {
                 .claim("firstName", user.getFirstName())
                 .claim("lastName", user.getLastName())
                 .claim("companyId", user.getCompanyId() != null ? user.getCompanyId().toString() : null)
-                .signWith(key)
+                .signWith(key, Jwts.SIG.HS256)
                 .compact();
     }
 

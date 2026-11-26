@@ -49,11 +49,22 @@ export class JobService {
     return this.http.get<Page<Job>>(this.searchUrl, { params });
   }
 
+  getActiveJobs(page = 0, size = 20): Observable<Page<Job>> {
+    const params = new HttpParams()
+      .set('page', page.toString())
+      .set('size', size.toString());
+    return this.http.get<Page<Job>>(this.jobUrl, { params });
+  }
+
   getJob(id: string): Observable<Job> {
     return this.http.get<Job>(`${this.jobUrl}/${id}`);
   }
 
   createJob(jobData: Partial<Job>): Observable<Job> {
     return this.http.post<Job>(this.jobUrl, jobData);
+  }
+
+  publishJob(jobId: string): Observable<Job> {
+    return this.http.put<Job>(`${this.jobUrl}/${jobId}/publish`, {});
   }
 }

@@ -1,6 +1,6 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { HttpClient } from '@angular/common/http';
+import { PipelineService } from '../../../core/services/pipeline.service';
 
 interface CandidateCard {
   id: string;
@@ -234,50 +234,52 @@ interface CandidateCard {
   `]
 })
 export class PipelineKanbanComponent implements OnInit {
-  candidates: CandidateCard[] = [
-    {
-      id: 'app-1',
-      candidateName: 'Vishnu Reddy',
-      headline: 'Senior Java Backend Engineer (5.5 YOE) · Kafka · Spring AI',
-      jobTitle: 'Senior Java Backend Engineer',
-      score: 95,
-      status: 'SHORTLISTED'
-    },
-    {
-      id: 'app-2',
-      candidateName: 'Elena Rostova',
-      headline: 'Full-Stack Java & Angular Developer (4 YOE)',
-      jobTitle: 'Senior Java Backend Engineer',
-      score: 82,
-      status: 'INTERVIEW_SCHEDULED'
-    },
-    {
-      id: 'app-3',
-      candidateName: 'Marcus Weber',
-      headline: 'Platform & DevOps Engineer (Kubernetes, AWS)',
-      jobTitle: 'Staff Platform Engineer',
-      score: 78,
-      status: 'APPLIED'
-    },
-    {
-      id: 'app-4',
-      candidateName: 'Sophie Van Dijk',
-      headline: 'Cloud Engineer (Terraform, Docker, Spring Boot)',
-      jobTitle: 'Staff Platform Engineer',
-      score: 88,
-      status: 'OFFER_EXTENDED'
-    }
-  ];
+  private pipelineService = inject(PipelineService);
 
-  ngOnInit(): void {}
+  candidates: CandidateCard[] = [];
+  loading = true;
+  errorMessage = '';
+
+  ngOnInit(): void {
+    this.loadApplications();
+  }
+
+  loadApplications(): void {
+    this.loading = true;
+    this.errorMessage = '';
+    this.pipelineService.getCompanyApplications().subscribe({
+      next: (page) => {
+        this.candidates = (page.content || []).map(app => ({
+          id: app.id,
+          candidateName: `Candidate ${app.candidateId.slice(0, 8)}`,
+          headline: app.aiMatchReason || 'Awaiting AI match evaluation',
+          jobTitle: `Job ${app.jobId.slice(0, 8)}`,
+          score: app.aiMatchScore ?? 0,
+          status: app.status
+        }));
+        this.loading = false;
+      },
+      error: (err) => {
+        this.loading = false;
+        this.errorMessage = err?.error?.message || 'Unable to load pipeline applications.';
+      }
+    });
+  }
 
   getByStatus(status: string): CandidateCard[] {
     return this.candidates.filter(c => c.status === status);
   }
 
   move(cand: CandidateCard, targetStatus: string): void {
-    cand.status = targetStatus;
-    // Real time feedback
-    console.log(`Kafka Saga event emitted: application.transition(id=${cand.id}, status=${targetStatus})`);
+    const previousStatus = cand.status;
+    this.pipelineService.transitionStatus(cand.id, targetStatus).subscribe({
+      next: (updated) => {
+        cand.status = updated.status;
+      },
+      error: (err) => {
+        cand.status = previousStatus;
+        alert(err?.error?.message || 'Invalid status transition or insufficient permissions.');
+      }
+    });
   }
 }

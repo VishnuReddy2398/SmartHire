@@ -65,12 +65,16 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest req) {
-        if (userRepository.existsByEmail(req.email())) {
-            throw new IllegalArgumentException("User with email " + req.email() + " already exists");
+        if (req.role() == Role.ADMIN) {
+            throw new SecurityException("Self-registration with ADMIN role is not permitted");
+        }
+        String normalizedEmail = req.email().trim().toLowerCase();
+        if (userRepository.existsByEmail(normalizedEmail)) {
+            throw new IllegalArgumentException("User with email " + normalizedEmail + " already exists");
         }
 
         User user = User.builder()
-                .email(req.email())
+                .email(normalizedEmail)
                 .password(passwordEncoder.encode(req.password()))
                 .firstName(req.firstName())
                 .lastName(req.lastName())
@@ -98,22 +102,23 @@ public class AuthService {
 
     @Transactional
     public AuthResponse login(LoginRequest req, String ipAddress, String userAgent) {
-        checkRateLimit(req.email());
+        String normalizedEmail = req.email().trim().toLowerCase();
+        checkRateLimit(normalizedEmail);
 
         try {
             authenticationManager.authenticate(
-                    new UsernamePasswordAuthenticationToken(req.email(), req.password())
+                    new UsernamePasswordAuthenticationToken(normalizedEmail, req.password())
             );
         } catch (BadCredentialsException e) {
-            recordFailedAttempt(req.email());
-            auditLogin(null, req.email(), ipAddress, userAgent, false, "Invalid credentials");
+            recordFailedAttempt(normalizedEmail);
+            auditLogin(null, normalizedEmail, ipAddress, userAgent, false, "Invalid credentials");
             throw new BadCredentialsException("Invalid email or password");
         }
 
-        User user = userRepository.findByEmail(req.email())
+        User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new IllegalStateException("User authenticated but not found in database"));
 
-        clearFailedAttempts(req.email());
+        clearFailedAttempts(normalizedEmail);
         auditLogin(user.getId(), user.getEmail(), ipAddress, userAgent, true, "Success");
 
         String accessToken = jwtTokenProvider.generateAccessToken(user);

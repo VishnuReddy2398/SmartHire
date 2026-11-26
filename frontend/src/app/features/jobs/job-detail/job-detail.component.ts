@@ -1,8 +1,8 @@
 import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivatedRoute, RouterModule } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
+import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { JobService, Job } from '../../../core/services/job.service';
+import { PipelineService } from '../../../core/services/pipeline.service';
 import { AuthService } from '../../../core/services/auth.service';
 
 @Component({
@@ -12,6 +12,8 @@ import { AuthService } from '../../../core/services/auth.service';
   template: `
     @if (loading) {
       <div class="loading-box">Loading job details...</div>
+    } @else if (errorMessage && !job) {
+      <div class="loading-box" style="color: #b91c1c;">{{ errorMessage }}</div>
     } @else if (job) {
       <div class="job-detail-container">
         <div class="job-main card-elevated">
@@ -162,11 +164,14 @@ import { AuthService } from '../../../core/services/auth.service';
 })
 export class JobDetailComponent implements OnInit {
   private route = inject(ActivatedRoute);
+  private router = inject(Router);
   private jobService = inject(JobService);
+  private pipelineService = inject(PipelineService);
   private authService = inject(AuthService);
 
   job: Job | null = null;
   loading = true;
+  errorMessage = '';
 
   ngOnInit(): void {
     const id = this.route.snapshot.paramMap.get('id');
@@ -176,42 +181,30 @@ export class JobDetailComponent implements OnInit {
           this.job = j;
           this.loading = false;
         },
-        error: () => {
+        error: (err) => {
           this.loading = false;
-          // Fallback mock detail
-          this.job = {
-            id: id,
-            companyId: 'comp-1',
-            title: 'Senior Java Backend Engineer (Distributed Systems)',
-            description: `We are looking for a Senior Java Backend Engineer to design, build, and operate resilient microservices for our high-throughput trading and event-streaming platform.
-
-Responsibilities:
-• Architect event-driven architectures with Apache Kafka, ensuring partition ordering and at-least-once delivery guarantees.
-• Implement Saga patterns, Transactional Outbox, and idempotency deduplication tables.
-• Tune PostgreSQL query performance, index designs, and HikariCP connection pools.
-• Build grounded AI workflows using Spring AI, vector embeddings, and RAG architectures.`,
-            requiredSkills: ['Java 17', 'Spring Boot 3', 'Kafka', 'PostgreSQL', 'Docker'],
-            niceToHaveSkills: ['Elasticsearch', 'Spring AI', 'Kubernetes'],
-            location: 'Berlin, Germany (Hybrid)',
-            jobType: 'FULL_TIME',
-            experienceMinYears: 5,
-            experienceMaxYears: 10,
-            salaryMin: 95000,
-            salaryMax: 115000,
-            currency: 'EUR',
-            status: 'ACTIVE',
-            createdAt: new Date().toISOString()
-          };
+          this.errorMessage = err?.error?.message || 'Job posting not found or service unavailable.';
         }
       });
+    } else {
+      this.loading = false;
+      this.errorMessage = 'Invalid job identifier.';
     }
   }
 
   apply(): void {
     if (!this.authService.isAuthenticated()) {
-      alert('Please sign in or register as a Candidate first.');
+      this.router.navigate(['/login'], { queryParams: { returnUrl: this.router.url } });
       return;
     }
-    alert(`Application submitted! This triggers Kafka Saga: application.created. Candidate profile will be evaluated by AI Service.`);
+    if (!this.job) return;
+    this.pipelineService.applyForJob(this.job.id, this.job.companyId).subscribe({
+      next: () => {
+        alert(`Application submitted for "${this.job?.title}"!`);
+      },
+      error: (err) => {
+        alert(err?.error?.message || 'Unable to submit application.');
+      }
+    });
   }
 }

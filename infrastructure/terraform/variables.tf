@@ -30,7 +30,6 @@ variable "db_instance_class" {
 
 variable "db_password" {
   type        = string
-  default     = "ChangeMeInProdSecureSecret2026!"
   sensitive   = true
-  description = "Database master administrator password"
+  description = "Database master administrator password (inject via TF_VAR_db_password)"
 }

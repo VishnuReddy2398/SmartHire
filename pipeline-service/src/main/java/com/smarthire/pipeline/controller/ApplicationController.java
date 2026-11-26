@@ -3,9 +3,7 @@ package com.smarthire.pipeline.controller;
 import com.smarthire.pipeline.dto.ApplicationResponse;
 import com.smarthire.pipeline.dto.ApplyRequest;
 import com.smarthire.pipeline.dto.StatusTransitionRequest;
-import com.smarthire.pipeline.entity.Application;
 import com.smarthire.pipeline.entity.ApplicationEvent;
-import com.smarthire.pipeline.repository.ApplicationEventRepository;
 import com.smarthire.pipeline.repository.ApplicationRepository;
 import com.smarthire.pipeline.saga.PipelineSagaService;
 import jakarta.validation.Valid;
@@ -18,6 +16,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 @RestController
@@ -25,14 +24,19 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class ApplicationController {
 
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
+
     private final PipelineSagaService sagaService;
     private final ApplicationRepository applicationRepository;
-    private final ApplicationEventRepository eventRepository;
 
     @PostMapping("/apply")
     public ResponseEntity<ApplicationResponse> apply(
             @Valid @RequestBody ApplyRequest request,
-            @RequestHeader("X-User-Id") String candidateUserId) {
+            @RequestHeader("X-User-Id") String candidateUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        if (role == null || (!"CANDIDATE".equalsIgnoreCase(role.trim()) && !"ADMIN".equalsIgnoreCase(role.trim()))) {
+            throw new SecurityException("Unauthorized: only candidates can apply for jobs");
+        }
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(sagaService.applyForJob(request, UUID.fromString(candidateUserId)));
     }
@@ -41,15 +45,34 @@ public class ApplicationController {
     public ResponseEntity<ApplicationResponse> transitionStatus(
             @PathVariable UUID id,
             @Valid @RequestBody StatusTransitionRequest request,
-            @RequestHeader(value = "X-User-Role", defaultValue = "RECRUITER") String role) {
-        return ResponseEntity.ok(sagaService.transitionStatus(id, request.targetStatus(), request.reason(), role));
+            @RequestHeader("X-User-Id") String actorUserId,
+            @RequestHeader("X-User-Role") String role) {
+        return ResponseEntity.ok(sagaService.transitionStatus(
+                id, request.targetStatus(), request.reason(), role, UUID.fromString(actorUserId)));
     }
 
     @GetMapping("/job/{jobId}")
     public ResponseEntity<Page<ApplicationResponse>> getApplicationsForJob(
             @PathVariable UUID jobId,
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(applicationRepository.findByJobId(jobId, pageable).map(sagaService::mapToResponse));
+        requireRecruiterRole(role);
+        if ("ADMIN".equalsIgnoreCase(role.trim())) {
+            return ResponseEntity.ok(applicationRepository.findByJobId(jobId, pageable).map(sagaService::mapToResponse));
+        }
+        return ResponseEntity.ok(applicationRepository.findByJobIdAndCompanyId(jobId, UUID.fromString(userId), pageable)
+                .map(sagaService::mapToResponse));
+    }
+
+    @GetMapping("/company/mine")
+    public ResponseEntity<Page<ApplicationResponse>> getCompanyApplications(
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @PageableDefault(size = 50) Pageable pageable) {
+        requireRecruiterRole(role);
+        return ResponseEntity.ok(applicationRepository.findByCompanyId(UUID.fromString(userId), pageable)
+                .map(sagaService::mapToResponse));
     }
 
     @GetMapping("/candidate/mine")
@@ -61,7 +84,16 @@ public class ApplicationController {
     }
 
     @GetMapping("/{id}/events")
-    public ResponseEntity<List<ApplicationEvent>> getApplicationHistory(@PathVariable UUID id) {
-        return ResponseEntity.ok(eventRepository.findByApplicationIdOrderByCreatedAtAsc(id));
+    public ResponseEntity<List<ApplicationEvent>> getApplicationHistory(
+            @PathVariable UUID id,
+            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        return ResponseEntity.ok(sagaService.getApplicationHistory(id, UUID.fromString(userId), role));
+    }
+
+    private void requireRecruiterRole(String role) {
+        if (role == null || !RECRUITER_ROLES.contains(role.trim().toUpperCase())) {
+            throw new SecurityException("Unauthorized: recruiter or company role required");
+        }
     }
 }

@@ -45,6 +45,7 @@ class SearchControllerTest {
     void setUp() {
         mockMvc = MockMvcBuilders.standaloneSetup(searchController)
                 .setCustomArgumentResolvers(new PageableHandlerMethodArgumentResolver())
+                .setControllerAdvice(new com.smarthire.search.exception.GlobalExceptionHandler())
                 .build();
     }
 
@@ -93,11 +94,24 @@ class SearchControllerTest {
                 .thenReturn(new PageImpl<>(List.of(candidate), PageRequest.of(0, 20), 1));
 
         mockMvc.perform(get("/api/search/candidates")
+                        .header("X-User-Role", "RECRUITER")
                         .param("q", "architect")
                         .param("skill", "java"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].firstName").value("Sarah"))
                 .andExpect(jsonPath("$.content[0].headline").value("Principal Architect"));
+    }
+
+    @Test
+    @DisplayName("GET /api/search/candidates should return 403 Forbidden for CANDIDATE role")
+    void testSearchCandidatesForbiddenForCandidate() throws Exception {
+        mockMvc.perform(get("/api/search/candidates")
+                        .header("X-User-Role", "CANDIDATE")
+                        .param("q", "architect"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+
+        verify(searchService, never()).searchCandidates(any(), any(), any());
     }
 
     @Test
@@ -111,6 +125,7 @@ class SearchControllerTest {
         doNothing().when(searchService).indexJob(any(JobDocument.class));
 
         mockMvc.perform(post("/api/search/jobs/index")
+                        .header("X-User-Role", "RECRUITER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(job)))
                 .andExpect(status().isOk());
@@ -130,6 +145,7 @@ class SearchControllerTest {
         doNothing().when(searchService).indexCandidate(any(CandidateDocument.class));
 
         mockMvc.perform(post("/api/search/candidates/index")
+                        .header("X-User-Role", "RECRUITER")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(candidate)))
                 .andExpect(status().isOk());

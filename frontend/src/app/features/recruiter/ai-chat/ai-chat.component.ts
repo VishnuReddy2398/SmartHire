@@ -248,21 +248,12 @@ export class AiChatComponent implements OnInit {
         });
         this.thinking = false;
       },
-      error: () => {
-        // High quality offline fallback response showcasing agent capabilities
+      error: (err) => {
         this.thinking = false;
         this.messages.push({
           sender: 'ai',
-          text: `I queried our candidate index and found a strong match: Vishnu Reddy (5.5 YOE), specializing in Spring Boot 3 microservices, Kafka Saga orchestration, and Spring AI. His resume matches 95% of your requirements.`,
-          timestamp: new Date(),
-          tools: ['tool:elasticsearch.query("Java 17 Kafka Spring Boot")', 'tool:qdrant.vectorSimilarity(topK=5)'],
-          citations: [
-            {
-              candidateId: 'cand-001',
-              candidateName: 'Senior Java Backend Engineer (5.5 YOE)',
-              snippet: 'Production experience with Spring Boot 3, Kafka outbox pattern, PostgreSQL index tuning, and AI application engineering.'
-            }
-          ]
+          text: err?.error?.message || 'Unable to reach AI Recruiter Assistant right now. Ensure ai-service and search-service are running.',
+          timestamp: new Date()
         });
       }
     });

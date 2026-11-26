@@ -103,6 +103,9 @@ public class SearchService {
             boolQueryBuilder.filter(f -> f.term(t -> t.field("skills").value(skill.toLowerCase())));
         }
 
+        // Enforce privacy: exclude PRIVATE candidate profiles from search results
+        boolQueryBuilder.mustNot(m -> m.term(t -> t.field("profileVisibility").value("PRIVATE")));
+
         NativeQuery nativeQuery = NativeQuery.builder()
                 .withQuery(boolQueryBuilder.build()._toQuery())
                 .withPageable(pageable)

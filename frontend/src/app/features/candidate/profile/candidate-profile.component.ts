@@ -157,23 +157,41 @@ import { AuthService } from '../../../core/services/auth.service';
   `]
 })
 export class CandidateProfileComponent implements OnInit {
-  firstName = 'Vishnu';
-  lastName = 'Reddy';
-  headline = 'Senior Java Backend Engineer | Microservices | Kafka | Spring Security | Spring AI';
-  skills = 'Java 17, Spring Boot 3, Kafka, RabbitMQ, PostgreSQL, Elasticsearch, Spring AI, Docker, Kubernetes';
-  experienceYears = 5;
-  currentLocation = 'India (Open to Relocation)';
-  summary = '5.5 years designing distributed microservices with Kafka Saga outbox patterns and Spring AI integration.';
+  firstName = '';
+  lastName = '';
+  headline = '';
+  skills = '';
+  experienceYears: number | null = null;
+  currentLocation = '';
+  summary = '';
 
   isDragging = false;
   uploading = false;
   uploadSuccess = '';
+  uploadError = '';
+  saveSuccess = '';
+  saveError = '';
   saving = false;
 
   private http = inject(HttpClient);
   private authService = inject(AuthService);
 
-  ngOnInit(): void {}
+  ngOnInit(): void {
+    this.http.get<any>('/api/candidates/profile').subscribe({
+      next: (profile) => {
+        this.firstName = profile.firstName || '';
+        this.lastName = profile.lastName || '';
+        this.headline = profile.headline || '';
+        this.skills = Array.isArray(profile.skills) ? profile.skills.join(', ') : (profile.skills || '');
+        this.experienceYears = profile.experienceYears ?? null;
+        this.currentLocation = profile.currentLocation || '';
+        this.summary = profile.summary || '';
+      },
+      error: () => {
+        // Profile not yet created for this user
+      }
+    });
+  }
 
   onDragOver(e: DragEvent): void {
     e.preventDefault();
@@ -202,48 +220,49 @@ export class CandidateProfileComponent implements OnInit {
   uploadResumeFile(file: File): void {
     this.uploading = true;
     this.uploadSuccess = '';
+    this.uploadError = '';
 
     const formData = new FormData();
     formData.append('file', file);
 
-    const user = this.authService.currentUser();
-    const headers = { 'X-User-Id': user ? user.userId : 'demo-candidate-1' };
-
-    this.http.post<any>('/api/candidates/resume/upload', formData, { headers }).subscribe({
-      next: (res) => {
+    this.http.post<any>('/api/candidates/resume/upload', formData).subscribe({
+      next: () => {
         this.uploading = false;
-        this.uploadSuccess = 'Resume uploaded! Kafka event candidate.resume.uploaded emitted. AI Service is processing.';
+        this.uploadSuccess = 'Resume uploaded! Kafka event candidate.resume.uploaded emitted for AI extraction.';
       },
-      error: () => {
+      error: (err) => {
         this.uploading = false;
-        this.uploadSuccess = 'Resume uploaded in demo mode! AI parsed 8 core skills.';
+        this.uploadError = err?.error?.error || err?.error?.message || 'Resume upload failed. Please save your profile first and ensure the file is PDF/DOCX under 10MB.';
+        alert(this.uploadError);
       }
     });
   }
 
   saveProfile(): void {
     this.saving = true;
+    this.saveSuccess = '';
+    this.saveError = '';
+
     const payload = {
       firstName: this.firstName,
       lastName: this.lastName,
       headline: this.headline,
-      skills: this.skills.split(',').map(s => s.trim()),
-      experienceYears: this.experienceYears,
+      skills: this.skills ? this.skills.split(',').map(s => s.trim()).filter(Boolean) : [],
+      experienceYears: this.experienceYears ?? 0,
       currentLocation: this.currentLocation,
       summary: this.summary
     };
 
-    const user = this.authService.currentUser();
-    const headers = { 'X-User-Id': user ? user.userId : 'demo-candidate-1' };
-
-    this.http.post<any>('/api/candidates/profile', payload, { headers }).subscribe({
+    this.http.post<any>('/api/candidates/profile', payload).subscribe({
       next: () => {
         this.saving = false;
-        alert('Candidate profile saved successfully!');
+        this.saveSuccess = 'Candidate profile saved successfully!';
+        alert(this.saveSuccess);
       },
-      error: () => {
+      error: (err) => {
         this.saving = false;
-        alert('Profile saved in demo mode.');
+        this.saveError = err?.error?.message || 'Failed to save candidate profile.';
+        alert(this.saveError);
       }
     });
   }
