@@ -21,6 +21,7 @@ class PipelineSecurityAndExceptionTest {
 
         assertEquals(400, handler.handleNotFound(new IllegalArgumentException("Invalid transition"), req).getStatusCode().value());
         assertEquals(403, handler.handleSecurity(new SecurityException("Forbidden"), req).getStatusCode().value());
+        assertEquals(409, handler.handleConflict(new org.springframework.dao.OptimisticLockingFailureException("stale"), req).getStatusCode().value());
         assertEquals(500, handler.handleGeneral(new RuntimeException("Saga error"), req).getStatusCode().value());
     }
 

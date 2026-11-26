@@ -1,6 +1,13 @@
 server:
   port: 8085
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -14,10 +21,13 @@ spring:
     password: ${POSTGRES_PASSWORD:smarthire_secret_change_me}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      maximum-pool-size: 25
+      minimum-idle: 5
+      connection-timeout: 3000
+      leak-detection-threshold: 10000
       pool-name: NotificationHikariPool
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
@@ -28,6 +38,8 @@ spring:
     locations: classpath:db/migration
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      concurrency: 3
     consumer:
       group-id: notification-service-group
       auto-offset-reset: earliest
@@ -41,7 +53,10 @@ spring:
     virtual-host: ${RABBITMQ_VHOST:/smarthire}
     listener:
       simple:
-        prefetch: 10
+        # Competing consumers scale email throughput horizontally while prefetch=25 balances AMQP round-trips.
+        concurrency: 3
+        max-concurrency: 10
+        prefetch: 25
         default-requeue-rejected: false
   mail:
     host: ${MAIL_HOST:localhost}
@@ -54,6 +69,10 @@ spring:
           auth: ${MAIL_SMTP_AUTH:false}
           starttls:
             enable: ${MAIL_SMTP_STARTTLS:false}
+          # Bound SMTP socket waits so a degraded mail relay routes cleanly to RabbitMQ DLX rather than hanging workers.
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
 
 jwt:
   secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}

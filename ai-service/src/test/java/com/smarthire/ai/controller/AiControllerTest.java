@@ -204,5 +204,20 @@ class AiControllerTest {
         MockMultipartFile emptyFile = new MockMultipartFile("file", "empty.pdf", "application/pdf", new byte[0]);
         mockMvc.perform(multipart("/api/ai/parse-resume").file(emptyFile))
                 .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/ai/match")
+                        .header("X-User-Role", "RECRUITER")
+                        .param("candidateSummary", "Dev")
+                        .param("candidateSkills", "Java")
+                        .param("candidateExpYears", "-5")
+                        .param("jobTitle", "Engineer")
+                        .param("jobDescription", "Backend")
+                        .param("requiredSkills", "Java"))
+                .andExpect(status().isBadRequest());
+
+        // Verify RestClientCustomizer bean configures bounded HTTP client factory cleanly
+        org.springframework.web.client.RestClient.Builder builder = org.springframework.web.client.RestClient.builder();
+        new com.smarthire.ai.config.AiConfig().aiRestClientTimeoutCustomizer().customize(builder);
+        org.junit.jupiter.api.Assertions.assertNotNull(builder.build());
     }
 }

@@ -1,6 +1,14 @@
 server:
   port: 8081
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+    connection-timeout: 5s
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -14,11 +22,15 @@ spring:
     password: ${POSTGRES_PASSWORD:smarthire_secret_change_me}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      maximum-pool-size: 25
+      minimum-idle: 5
       idle-timeout: 30000
+      connection-timeout: 3000
+      leak-detection-threshold: 10000
       pool-name: AuthHikariPool
   jpa:
+    # Disable OSIV so DB connections are released immediately after service layer commits rather than held during JSON serialization.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false

@@ -26,19 +26,24 @@ public class JobEventIndexerConsumer {
         log.info("Search service consumed job.published event: {}", message);
         try {
             JsonNode root = objectMapper.readTree(message);
+            // Ignore malformed or partial lifecycle events missing an id instead of creating orphan poison-pill loops.
+            String jobId = root.path("id").asText("");
+            if (jobId.isBlank()) {
+                return;
+            }
             List<String> requiredSkills = new ArrayList<>();
             if (root.has("requiredSkills") && root.get("requiredSkills").isArray()) {
                 root.get("requiredSkills").forEach(s -> requiredSkills.add(s.asText().toLowerCase()));
             }
 
             JobDocument doc = JobDocument.builder()
-                    .id(root.get("id").asText())
-                    .companyId(root.get("companyId").asText())
-                    .title(root.get("title").asText())
-                    .description(root.get("description").asText())
+                    .id(jobId)
+                    .companyId(root.path("companyId").asText(""))
+                    .title(root.path("title").asText(""))
+                    .description(root.path("description").asText(""))
                     .requiredSkills(requiredSkills)
-                    .location(root.has("location") ? root.get("location").asText() : "")
-                    .jobType(root.has("jobType") ? root.get("jobType").asText() : "")
+                    .location(root.path("location").asText(""))
+                    .jobType(root.path("jobType").asText(""))
                     .experienceMinYears(root.has("experienceMinYears") && !root.get("experienceMinYears").isNull() ? root.get("experienceMinYears").asInt() : null)
                     .experienceMaxYears(root.has("experienceMaxYears") && !root.get("experienceMaxYears").isNull() ? root.get("experienceMaxYears").asInt() : null)
                     .salaryMin(root.has("salaryMin") && !root.get("salaryMin").isNull() ? root.get("salaryMin").asDouble() : null)

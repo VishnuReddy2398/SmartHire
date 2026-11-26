@@ -31,17 +31,25 @@ public class NotificationService {
     private String emailRoutingKey;
 
     public void queueEmailNotification(UUID recipientId, String email, String subject, String content) {
+        if (recipientId == null) {
+            throw new IllegalArgumentException("Recipient ID is required");
+        }
+        // Reject CR/LF control characters to prevent SMTP header injection against the mail relay.
         if (email == null || email.contains("\r") || email.contains("\n") || !email.contains("@")) {
             throw new IllegalArgumentException("Invalid recipient email address");
         }
         if (subject == null || subject.contains("\r") || subject.contains("\n") || subject.length() > 250) {
             throw new IllegalArgumentException("Invalid email subject");
         }
+        if (content != null && content.length() > 20000) {
+            throw new IllegalArgumentException("Email body exceeds 20000 character limit");
+        }
         EmailMessage message = new EmailMessage(recipientId, email.trim(), subject.trim(), content, "general");
         rabbitTemplate.convertAndSend(directExchange, emailRoutingKey, message);
         log.info("Dispatched email message to RabbitMQ exchange {} with routingKey {}", directExchange, emailRoutingKey);
     }
 
+    @Transactional(readOnly = true)
     public Page<Notification> getMyNotifications(UUID userId, Pageable pageable) {
         return notificationRepository.findByRecipientIdOrderByCreatedAtDesc(userId, pageable);
     }

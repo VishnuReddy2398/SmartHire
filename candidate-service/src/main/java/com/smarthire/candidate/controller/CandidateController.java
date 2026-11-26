@@ -102,13 +102,15 @@ public class CandidateController {
         UUID uid = UUID.fromString(userId);
         String storedFilename = UUID.randomUUID() + "_" + sanitizedFilename;
         String fileKey;
+        Path destination = null;
         try {
             String baseRoot = (uploadDir != null && !uploadDir.isBlank())
                     ? uploadDir
                     : System.getProperty("java.io.tmpdir") + "/smarthire-uploads";
+            // Confine writes under per-user upload root so canonical normalization blocks directory escapes.
             Path baseDir = Paths.get(baseRoot, "resumes", uid.toString()).normalize();
             Files.createDirectories(baseDir);
-            Path destination = baseDir.resolve(storedFilename).normalize();
+            destination = baseDir.resolve(storedFilename).normalize();
             if (!destination.startsWith(baseDir)) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid file path"));
             }
@@ -118,7 +120,19 @@ public class CandidateController {
             throw new IllegalStateException("Failed to persist uploaded resume file", e);
         }
 
-        candidateService.recordResumeUploaded(uid, fileKey, sanitizedFilename);
+        try {
+            candidateService.recordResumeUploaded(uid, fileKey, sanitizedFilename);
+        } catch (RuntimeException ex) {
+            // Roll back the physical file write if DB persistence fails so aborted requests cannot exhaust volume storage.
+            try {
+                if (destination != null) {
+                    Files.deleteIfExists(destination);
+                }
+            } catch (Exception ignored) {
+                // Best-effort orphan cleanup
+            }
+            throw ex;
+        }
 
         return ResponseEntity.ok(Map.of(
                 "message", "Resume uploaded successfully. AI processing queued.",
@@ -131,6 +145,7 @@ public class CandidateController {
         if (bytes == null || bytes.length < 4) {
             return false;
         }
+        // Inspect file magic bytes instead of trusting client Content-Type or filename extension alone.
         if (lowerName.endsWith(".pdf")) {
             return bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F';
         }

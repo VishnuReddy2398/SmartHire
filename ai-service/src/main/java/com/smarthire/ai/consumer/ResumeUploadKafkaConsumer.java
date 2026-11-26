@@ -37,9 +37,12 @@ public class ResumeUploadKafkaConsumer {
         log.info("AI Service received candidate.resume.uploaded event: {}", message);
         try {
             JsonNode root = objectMapper.readTree(message);
-            String candidateId = root.get("candidateId").asText();
-            String fileKey = root.has("fileKey") ? root.get("fileKey").asText() : "";
-            String originalFilename = root.has("originalFilename") ? root.get("originalFilename").asText() : "resume.pdf";
+            String candidateId = root.path("candidateId").asText("");
+            if (candidateId.isBlank()) {
+                return;
+            }
+            String fileKey = root.path("fileKey").asText("");
+            String originalFilename = root.path("originalFilename").asText("resume.pdf");
 
             String resumeText = resolveAndExtractText(fileKey, originalFilename);
             ResumeParseResult result = resumeParserService.parseResumeText(resumeText);
@@ -52,7 +55,14 @@ public class ResumeUploadKafkaConsumer {
             payload.put("experienceYears", result.experienceYears());
 
             String jsonPayload = objectMapper.writeValueAsString(payload);
-            kafkaTemplate.send(resumeParsedTopic, candidateId, jsonPayload);
+            var future = kafkaTemplate.send(resumeParsedTopic, candidateId, jsonPayload);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for ai.resume.parsed candidateId={}: {}", candidateId, ex.getMessage());
+                    }
+                });
+            }
 
             log.info("AI Service completed parsing and emitted ai.resume.parsed for candidateId={}", candidateId);
 
@@ -65,21 +75,26 @@ public class ResumeUploadKafkaConsumer {
         if (fileKey == null || fileKey.isBlank()) {
             return "Candidate application profile for " + originalFilename;
         }
-        File directFile = new File(fileKey);
-        if (!directFile.exists() && uploadDir != null && !uploadDir.isBlank()) {
-            Path sharedPath = Paths.get(uploadDir).resolve(fileKey).normalize();
-            if (sharedPath.toFile().exists()) {
-                directFile = sharedPath.toFile();
-            }
+        // Confine all resume reads inside the configured shared upload root to prevent Kafka payload path-traversal attacks.
+        String baseRoot = (uploadDir != null && !uploadDir.isBlank())
+                ? uploadDir
+                : System.getProperty("java.io.tmpdir") + "/smarthire-uploads";
+        Path baseDir = Paths.get(baseRoot).toAbsolutePath().normalize();
+        Path resolvedPath = baseDir.resolve(fileKey).normalize();
+        if (!resolvedPath.startsWith(baseDir)) {
+            log.warn("Blocked path traversal attempt in resume fileKey: {}", fileKey);
+            return "Candidate application profile for " + originalFilename;
         }
-        if (directFile.exists() && directFile.isFile()) {
+
+        File resumeFile = resolvedPath.toFile();
+        if (resumeFile.exists() && resumeFile.isFile()) {
             try {
-                String extracted = resumeParserService.extractTextFromFile(directFile);
+                String extracted = resumeParserService.extractTextFromFile(resumeFile);
                 if (extracted != null && !extracted.isBlank()) {
                     return extracted;
                 }
             } catch (Exception e) {
-                log.warn("Failed reading resume file {}: {}", directFile, e.getMessage());
+                log.warn("Failed reading resume file {}: {}", resumeFile, e.getMessage());
             }
         }
         return "Candidate application profile for " + originalFilename;

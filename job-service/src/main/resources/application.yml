@@ -1,6 +1,13 @@
 server:
   port: 8082
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -14,10 +21,14 @@ spring:
     password: ${POSTGRES_PASSWORD:smarthire_secret_change_me}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      maximum-pool-size: 25
+      minimum-idle: 5
+      connection-timeout: 3000
+      leak-detection-threshold: 10000
       pool-name: JobHikariPool
   jpa:
+    # Release DB connections immediately after transaction commit to avoid exhaustion during HTTP streaming.
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
@@ -38,7 +49,10 @@ spring:
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
       acks: all
       retries: 3
+      batch-size: 32768
+      compression-type: lz4
       properties:
+        linger.ms: 5
         enable.idempotence: true
 
 jwt:

@@ -64,6 +64,8 @@ class ApplicationCreatedKafkaConsumerTest {
 
         when(matchingService.evaluateMatch(anyString(), anyList(), anyInt(), anyString(), anyString(), anyList()))
                 .thenReturn(new MatchResult(candId, 88, "Strong Kafka & Java fit", List.of("Java", "Kafka"), List.of(), "STRONG_MATCH"));
+        when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+                .thenReturn(java.util.concurrent.CompletableFuture.failedFuture(new RuntimeException("kafka timeout")));
 
         consumer.onApplicationCreated(eventJson);
 

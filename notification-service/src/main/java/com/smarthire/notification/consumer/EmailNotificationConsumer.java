@@ -69,9 +69,11 @@ public class EmailNotificationConsumer {
         } catch (Exception e) {
             log.error("Failed to send email to {}: {}", message.recipientEmail(), e.getMessage());
             notification.setStatus(NotificationStatus.FAILED);
-            notification.setErrorMessage(e.getMessage());
+            // Truncate to VARCHAR(300) column bound so long SMTP stack errors still persist audit state cleanly.
+            String rawMsg = e.getMessage();
+            notification.setErrorMessage(rawMsg != null && rawMsg.length() > 300 ? rawMsg.substring(0, 300) : rawMsg);
             notificationRepository.save(notification);
-            // Throw exception so RabbitMQ retries or routes to DLQ via DLX configuration!
+            // Throw exception so RabbitMQ routes rejected message to DLQ via DLX configuration without requeue loops.
             throw new RuntimeException("Email delivery failed, routing to DLX", e);
         }
     }

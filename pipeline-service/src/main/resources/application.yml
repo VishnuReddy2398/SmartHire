@@ -1,6 +1,13 @@
 server:
   port: 8084
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -14,10 +21,13 @@ spring:
     password: ${POSTGRES_PASSWORD:smarthire_secret_change_me}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      maximum-pool-size: 25
+      minimum-idle: 5
+      connection-timeout: 3000
+      leak-detection-threshold: 10000
       pool-name: PipelineHikariPool
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
@@ -33,6 +43,8 @@ spring:
       password: ${REDIS_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      concurrency: 3
     consumer:
       group-id: pipeline-service-group
       auto-offset-reset: earliest
@@ -41,6 +53,12 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+      compression-type: lz4
+      properties:
+        linger.ms: 5
+        enable.idempotence: true
 
 jwt:
   secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}

@@ -36,16 +36,18 @@ public class OutboxPublisher {
     private final OutboxEventRepository outboxEventRepository;
     private final KafkaTemplate<String, String> kafkaTemplate;
 
-    @Scheduled(fixedDelay = 2000)
+    // Poll every 1s in batches of 100 so burst job creations drain quickly while SKIP LOCKED keeps replicas lock-free.
+    @Scheduled(fixedDelay = 1000)
     @Transactional
     public void publishPendingEvents() {
-        List<OutboxEvent> pending = outboxEventRepository.findPendingEvents(PageRequest.of(0, 50));
+        List<OutboxEvent> pending = outboxEventRepository.findPendingEvents(PageRequest.of(0, 100));
         if (pending.isEmpty()) {
             return;
         }
 
         for (OutboxEvent event : pending) {
             try {
+                // Partition by aggregateId so lifecycle events for the same job always arrive in causal order on one Kafka partition.
                 kafkaTemplate.send(event.getTopic(), event.getAggregateId().toString(), event.getPayload())
                         .get(5, TimeUnit.SECONDS);
                 event.setPublished(true);
@@ -53,6 +55,7 @@ public class OutboxPublisher {
                 outboxEventRepository.save(event);
                 log.debug("Outbox event published to {}: id={}", event.getTopic(), event.getId());
             } catch (Exception e) {
+                // Leave published=false so failed rows retry next tick without blocking healthy events in the same batch.
                 log.error("Failed to publish outbox event id={}: {}", event.getId(), e.getMessage());
             }
         }

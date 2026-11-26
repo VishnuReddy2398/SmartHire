@@ -11,6 +11,7 @@ import com.smarthire.pipeline.repository.InboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
@@ -181,26 +182,33 @@ public class PipelineSagaService {
     public void handleAiMatchCompleted(String message) {
         try {
             JsonNode root = objectMapper.readTree(message);
-            String messageId = root.has("messageId") ? root.get("messageId").asText() : UUID.randomUUID().toString();
+            if (!root.has("applicationId") || root.get("applicationId").asText("").isBlank()) {
+                return;
+            }
+            // Derive a deterministic fallback key when messageId is absent so Kafka redeliveries still deduplicate cleanly.
+            String messageId = (root.has("messageId") && !root.get("messageId").asText("").isBlank())
+                    ? root.get("messageId").asText()
+                    : "ai-match:" + root.get("applicationId").asText() + ":" + message.hashCode();
 
-            // Idempotency check via InboxEvent table
+            // Idempotency check via InboxEvent table + unique-constraint fallback against concurrent consumer races.
             if (inboxRepository.existsByMessageId(messageId)) {
                 log.info("Duplicate ai.match.completed message skipped: messageId={}", messageId);
                 return;
             }
 
-            inboxRepository.save(InboxEvent.builder()
-                    .messageId(messageId)
-                    .topic("ai.match.completed")
-                    .payload(message)
-                    .build());
-
-            if (!root.has("applicationId")) {
+            try {
+                inboxRepository.save(InboxEvent.builder()
+                        .messageId(messageId)
+                        .topic("ai.match.completed")
+                        .payload(message)
+                        .build());
+            } catch (DataIntegrityViolationException duplicateEx) {
+                log.info("Concurrent duplicate ai.match.completed skipped by DB unique constraint: messageId={}", messageId);
                 return;
             }
 
             UUID applicationId = UUID.fromString(root.get("applicationId").asText());
-            int score = root.get("score").asInt();
+            int score = root.path("score").asInt(0);
             String reason = root.has("reason") ? root.get("reason").asText() : "";
 
             Application app = applicationRepository.findById(applicationId).orElse(null);
@@ -242,12 +250,21 @@ public class PipelineSagaService {
     private void publishEvent(String topic, UUID key, Object payload) {
         try {
             String json = objectMapper.writeValueAsString(payload);
-            kafkaTemplate.send(topic, key.toString(), json);
+            // Attach non-blocking completion callback so broker write failures are surfaced in metrics/logs without stalling HTTP threads.
+            var future = kafkaTemplate.send(topic, key.toString(), json);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for topic={}, key={}: {}", topic, key, ex.getMessage());
+                    }
+                });
+            }
         } catch (Exception e) {
             log.error("Failed to publish Kafka event to {}: {}", topic, e.getMessage());
         }
     }
 
+    @Transactional(readOnly = true)
     public java.util.List<ApplicationEvent> getApplicationHistory(UUID applicationId, UUID actorUserId, String role) {
         Application application = applicationRepository.findById(applicationId)
                 .orElseThrow(() -> new IllegalArgumentException("Application not found: " + applicationId));

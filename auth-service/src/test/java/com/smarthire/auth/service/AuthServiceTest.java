@@ -300,4 +300,11 @@ class AuthServiceTest {
         assertEquals("tok", res.accessToken());
         verify(loginAuditRepository, times(1)).save(argThat(a -> a.getUserAgent().length() <= 280));
     }
+
+    @Test
+    @DisplayName("Scalability: Scheduled token cleanup purges expired refresh tokens")
+    void testPurgeExpiredRefreshTokens() {
+        authService.purgeExpiredRefreshTokens();
+        verify(refreshTokenRepository, times(1)).deleteExpiredTokens(any(Instant.class));
+    }
 }

@@ -235,4 +235,24 @@ class CandidateControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PROCESSING"));
     }
+
+    @Test
+    @DisplayName("Scalability: Roll back physical upload file if recordResumeUploaded fails")
+    void testUploadResumeCleansUpOrphanFileOnFailure() throws Exception {
+        UUID userId = UUID.randomUUID();
+        byte[] pdfBytes = "%PDF-1.4\nhello".getBytes();
+        MockMultipartFile pdf = new MockMultipartFile("file", "cv.pdf", "application/pdf", pdfBytes);
+
+        doThrow(new IllegalArgumentException("Profile not found"))
+                .when(candidateService).recordResumeUploaded(eq(userId), anyString(), anyString());
+
+        org.mockito.ArgumentCaptor<String> pathCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+        mockMvc.perform(multipart("/api/candidates/resume/upload")
+                        .file(pdf)
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isNotFound());
+
+        verify(candidateService).recordResumeUploaded(eq(userId), pathCaptor.capture(), eq("cv.pdf"));
+        org.junit.jupiter.api.Assertions.assertFalse(java.nio.file.Files.exists(java.nio.file.Path.of(pathCaptor.getValue())));
+    }
 }

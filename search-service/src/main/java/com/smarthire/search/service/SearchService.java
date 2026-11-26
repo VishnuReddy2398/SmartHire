@@ -62,14 +62,15 @@ public class SearchService {
         }
 
         if (location != null && !location.isBlank()) {
-            boolQueryBuilder.filter(f -> f.term(t -> t.field("location").value(location)));
+            // Execute exact filters in ES filter context so results bypass TF-IDF scoring and leverage bitset filter caching.
+            boolQueryBuilder.filter(f -> f.term(t -> t.field("location").value(location.trim())));
         }
 
         if (skill != null && !skill.isBlank()) {
-            boolQueryBuilder.filter(f -> f.term(t -> t.field("requiredSkills").value(skill.toLowerCase())));
+            boolQueryBuilder.filter(f -> f.term(t -> t.field("requiredSkills").value(skill.trim().toLowerCase())));
         }
 
-        // Only active jobs
+        // Exclude DRAFT and CLOSED postings at query time to guarantee eventual-consistency safety during index deletes.
         boolQueryBuilder.filter(f -> f.term(t -> t.field("status").value("ACTIVE")));
 
         NativeQuery nativeQuery = NativeQuery.builder()

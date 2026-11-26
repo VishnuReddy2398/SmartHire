@@ -81,4 +81,22 @@ class ResumeParserServiceTest {
         assertTrue(extracted.contains("Alex Engineer"));
         assertTrue(extracted.contains("Kafka Kubernetes"));
     }
+
+    @Test
+    @DisplayName("AI Integration: Truncate oversized resume text and parse structured LLM result when available")
+    void testParseResumeTextTruncatedAndAiHappyPath() {
+        var reqSpec = org.mockito.Mockito.mock(ChatClient.ChatClientRequestSpec.class);
+        var callSpec = org.mockito.Mockito.mock(ChatClient.CallResponseSpec.class);
+        ResumeParseResult aiParsed = new ResumeParseResult(
+                "Elena", "elena@dev.io", null, "Staff Engineer", "Cloud", java.util.List.of("Java", "Redis"), 9, java.util.List.of(), java.util.List.of());
+
+        org.mockito.Mockito.when(chatClient.prompt()).thenReturn(reqSpec);
+        org.mockito.Mockito.when(reqSpec.user(org.mockito.ArgumentMatchers.anyString())).thenReturn(reqSpec);
+        org.mockito.Mockito.when(reqSpec.call()).thenReturn(callSpec);
+        org.mockito.Mockito.when(callSpec.entity(ResumeParseResult.class)).thenReturn(aiParsed);
+
+        ResumeParseResult result = resumeParserService.parseResumeText("R".repeat(13000));
+        assertEquals("Elena", result.fullName());
+        assertEquals(9, result.experienceYears());
+    }
 }

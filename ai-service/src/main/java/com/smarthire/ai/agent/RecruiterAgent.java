@@ -8,11 +8,13 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -40,14 +42,14 @@ public class RecruiterAgent {
     private final String searchServiceUrl;
 
     public RecruiterAgent(ChatClient chatClient) {
-        this(chatClient, RestClient.create(), new ObjectMapper(), "http://localhost:8086");
+        this(chatClient, buildBoundedRestClient(), new ObjectMapper(), "http://localhost:8086");
     }
 
     @Autowired
     public RecruiterAgent(
             ChatClient chatClient,
             @Value("${smarthire.services.search-url:http://localhost:8086}") String searchServiceUrl) {
-        this(chatClient, RestClient.create(), new ObjectMapper(), searchServiceUrl);
+        this(chatClient, buildBoundedRestClient(), new ObjectMapper(), searchServiceUrl);
     }
 
     RecruiterAgent(ChatClient chatClient, RestClient restClient, ObjectMapper objectMapper, String searchServiceUrl) {
@@ -57,26 +59,36 @@ public class RecruiterAgent {
         this.searchServiceUrl = searchServiceUrl;
     }
 
+    // Fail fast on internal service-to-service search calls so a degraded search pod never stalls recruiter chat requests.
+    private static RestClient buildBoundedRestClient() {
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(Duration.ofSeconds(2));
+        factory.setReadTimeout(Duration.ofSeconds(3));
+        return RestClient.builder().requestFactory(factory).build();
+    }
+
     public ChatResponse handleChat(ChatRequest request) {
-        log.info("Recruiter agent processing query: '{}'", request.query());
+        String safeQuery = sanitizeForPrompt(request.query(), 1000);
+        log.info("Recruiter agent processing query length={}", safeQuery.length());
 
         List<String> toolsInvoked = new ArrayList<>();
         List<ChatResponse.CandidateCitation> citations = new ArrayList<>();
 
-        String lowerQuery = request.query().toLowerCase();
+        String lowerQuery = safeQuery.toLowerCase();
         if (lowerQuery.contains("find") || lowerQuery.contains("search") || lowerQuery.contains("show") || lowerQuery.contains("candidate")) {
-            toolsInvoked.add("tool:searchCandidatesInElasticsearch(query='" + request.query() + "')");
-            citations.addAll(querySearchService(request.query()));
+            toolsInvoked.add("tool:searchCandidatesInElasticsearch(query='" + safeQuery + "')");
+            citations.addAll(querySearchService(safeQuery));
         }
 
         if (lowerQuery.contains("shortlist") || lowerQuery.contains("select")) {
             toolsInvoked.add("tool:pipelineService.transitionStatus(targetStatus=SHORTLISTED)");
         }
 
+        // Ground LLM generation exclusively in compact retrieved candidate snippets to prevent hallucination and cap tokens.
         String groundedContext = citations.isEmpty()
                 ? "No indexed candidate documents matched in Search Service for this query."
                 : citations.stream()
-                    .map(c -> "- " + c.candidateName() + " (" + c.candidateId() + "): " + c.snippet())
+                    .map(c -> "- " + c.candidateName() + " (" + c.candidateId() + "): " + sanitizeForPrompt(c.snippet(), 250))
                     .reduce((a, b) -> a + "\n" + b)
                     .orElse("");
 
@@ -89,7 +101,7 @@ public class RecruiterAgent {
                 
                 Respond concisely and only cite candidates present in Grounded Search Results above.
                 If no candidates were returned, say so clearly and advise checking Elasticsearch indexing.
-                """.formatted(request.query(), request.jobId() != null ? request.jobId() : "General inquiry", groundedContext);
+                """.formatted(safeQuery, request.jobId() != null ? sanitizeForPrompt(request.jobId(), 64) : "General inquiry", groundedContext);
 
         String replyText;
         try {
@@ -136,5 +148,14 @@ public class RecruiterAgent {
             log.warn("Search service lookup failed from RecruiterAgent: {}", e.getMessage());
         }
         return results;
+    }
+
+    private String sanitizeForPrompt(String input, int maxLen) {
+        if (input == null) {
+            return "";
+        }
+        // Strip control characters to limit prompt-injection formatting tricks and truncate long context fields.
+        String cleaned = input.replaceAll("[\\p{Cntrl}&&[^\n\t ]]", " ").trim();
+        return cleaned.length() > maxLen ? cleaned.substring(0, maxLen) : cleaned;
     }
 }

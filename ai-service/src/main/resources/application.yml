@@ -1,6 +1,13 @@
 server:
   port: 8087
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -15,6 +22,9 @@ spring:
       password: ${REDIS_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      # Scale background resume-parsing & AI-matching consumers across partitions concurrently.
+      concurrency: 3
     consumer:
       group-id: ai-service-group
       auto-offset-reset: earliest
@@ -23,6 +33,9 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      compression-type: lz4
+      properties:
+        linger.ms: 5
 
   ai:
     openai:

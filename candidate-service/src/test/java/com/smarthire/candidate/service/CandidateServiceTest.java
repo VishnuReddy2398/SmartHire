@@ -179,6 +179,8 @@ class CandidateServiceTest {
 
         when(profileRepository.findByUserId(userId)).thenReturn(Optional.of(profile));
         when(profileRepository.save(any(CandidateProfile.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(kafkaTemplate.send(anyString(), anyString(), anyString()))
+                .thenReturn(java.util.concurrent.CompletableFuture.failedFuture(new RuntimeException("broker down")));
 
         candidateService.recordResumeUploaded(userId, "s3://resumes/resume.pdf", "resume.pdf");
 
@@ -238,5 +240,28 @@ class CandidateServiceTest {
 
         assertThrows(SecurityException.class, () -> candidateService.getProfileById(profileId, strangerId, "RECRUITER"));
         assertDoesNotThrow(() -> candidateService.getProfileById(profileId, ownerId, "CANDIDATE"));
+    }
+
+    @Test
+    @DisplayName("Hardening: Clamp overlong AI headline (>200 chars) and negative years on ai.resume.parsed")
+    void testHandleAiResumeParsedBounds() {
+        UUID candidateId = UUID.randomUUID();
+        CandidateProfile profile = CandidateProfile.builder().id(candidateId).userId(UUID.randomUUID()).build();
+        when(profileRepository.findById(candidateId)).thenReturn(Optional.of(profile));
+        when(profileRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        String longHeadline = "H".repeat(260);
+        String msg = """
+                {
+                  "candidateId": "%s",
+                  "headline": "%s",
+                  "experienceYears": -3
+                }
+                """.formatted(candidateId, longHeadline);
+
+        candidateService.handleAiResumeParsed(msg);
+
+        assertEquals(200, profile.getHeadline().length());
+        assertEquals(0, profile.getExperienceYears());
     }
 }

@@ -220,4 +220,23 @@ class JobServiceTest {
         assertEquals(1, jobService.getActiveJobs(pageReq).getTotalElements());
         assertEquals(1, jobService.getCompanyJobs(companyId, pageReq).getTotalElements());
     }
+
+    @Test
+    @DisplayName("Idempotency: Republishing an active job or re-closing a closed job skips duplicate outbox events")
+    void testIdempotentLifecycleTransitions() {
+        UUID jobId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        Job activeJob = Job.builder().id(jobId).companyId(companyId).title("Staff").status(JobStatus.ACTIVE).build();
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(activeJob));
+
+        JobResponse pubResp = jobService.publishJob(jobId, companyId);
+        assertEquals(JobStatus.ACTIVE, pubResp.status());
+
+        Job closedJob = Job.builder().id(jobId).companyId(companyId).title("Staff").status(JobStatus.CLOSED).build();
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(closedJob));
+
+        JobResponse closeResp = jobService.closeJob(jobId, companyId);
+        assertEquals(JobStatus.CLOSED, closeResp.status());
+        verify(outboxEventRepository, never()).save(any());
+    }
 }

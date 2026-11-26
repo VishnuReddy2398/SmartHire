@@ -7,6 +7,7 @@ import com.smarthire.auth.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -65,6 +66,7 @@ public class AuthService {
 
     @Transactional
     public AuthResponse register(RegisterRequest req) {
+        // Prevent privilege escalation via self-signup; admins must be provisioned out-of-band.
         if (req.role() == Role.ADMIN) {
             throw new SecurityException("Self-registration with ADMIN role is not permitted");
         }
@@ -100,9 +102,11 @@ public class AuthService {
         );
     }
 
-    @Transactional
+    // Never roll back the transaction on BadCredentialsException so failed LoginAudit rows commit for intrusion forensics.
+    @Transactional(noRollbackFor = BadCredentialsException.class)
     public AuthResponse login(LoginRequest req, String ipAddress, String userAgent) {
         String normalizedEmail = req.email().trim().toLowerCase();
+        // Check Redis brute-force counter before hitting DB or BCrypt to shield CPU and Hikari pool under credential stuffing.
         checkRateLimit(normalizedEmail);
 
         try {
@@ -145,11 +149,12 @@ public class AuthService {
 
         User user = userRepository.findById(token.getUserId())
                 .orElseThrow(() -> new IllegalStateException("User not found for refresh token"));
+        // Re-verify live account status on refresh so suspended users cannot mint fresh access tokens during the 7-day refresh window.
         if (!user.isEnabled() || !user.isAccountNonLocked()) {
             throw new SecurityException("Account is disabled or locked");
         }
 
-        // Refresh Token Rotation: Revoke old, issue new
+        // Refresh Token Rotation: Revoke old, issue new so stolen single-use refresh tokens cannot be replayed silently.
         token.setRevoked(true);
         refreshTokenRepository.save(token);
 
@@ -170,6 +175,7 @@ public class AuthService {
     public void logout(String accessToken, UUID userId) {
         if (accessToken != null && accessToken.startsWith("Bearer ")) {
             String token = accessToken.substring(7);
+            // Blacklist for the remaining max access-token TTL so Redis memory stays bounded via automatic expiration.
             redisTemplate.opsForValue().set(
                     "blacklist:" + token,
                     "revoked",
@@ -181,6 +187,8 @@ public class AuthService {
         }
     }
 
+    // Read-only transaction skips Hibernate dirty checking and enables faster read throughput.
+    @Transactional(readOnly = true)
     public UserDto getUserProfile(UUID userId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("User not found: " + userId));
@@ -194,6 +202,15 @@ public class AuthService {
                 user.isEnabled(),
                 user.getCreatedAt()
         );
+    }
+
+    /**
+     * Periodically prunes expired refresh tokens so index scans stay O(log N) as user count grows.
+     */
+    @Scheduled(cron = "0 0 * * * *")
+    @Transactional
+    public void purgeExpiredRefreshTokens() {
+        refreshTokenRepository.deleteExpiredTokens(Instant.now());
     }
 
     private RefreshToken createRefreshToken(User user) {

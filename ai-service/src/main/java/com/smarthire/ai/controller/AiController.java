@@ -61,6 +61,19 @@ public class AiController {
             @RequestParam List<String> requiredSkills,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
         requireRecruiterRole(role);
+        // Bound prompt fields and skill arrays so abusive payloads cannot trigger LLM token exhaustion or cost spikes.
+        if (candidateExpYears < 0 || candidateExpYears > 70) {
+            throw new IllegalArgumentException("Experience years must be between 0 and 70");
+        }
+        if (jobTitle == null || jobTitle.isBlank() || jobTitle.length() > 200) {
+            throw new IllegalArgumentException("Job title must be between 1 and 200 characters");
+        }
+        if (candidateSummary != null && candidateSummary.length() > 5000) {
+            throw new IllegalArgumentException("Candidate summary cannot exceed 5000 characters");
+        }
+        if (jobDescription != null && jobDescription.length() > 10000) {
+            throw new IllegalArgumentException("Job description cannot exceed 10000 characters");
+        }
         return ResponseEntity.ok(matchingService.evaluateMatch(
                 candidateSummary, candidateSkills, candidateExpYears,
                 jobTitle, jobDescription, requiredSkills

@@ -12,6 +12,8 @@ import org.springframework.ai.chat.client.ChatClient;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class MatchingServiceTest {
@@ -56,5 +58,35 @@ class MatchingServiceTest {
         assertNotNull(result);
         assertTrue(result.score() <= 50, "Unqualified candidate should score <= 50");
         assertEquals("LOW_MATCH", result.recommendation());
+        assertFalse(result.missingSkills().isEmpty());
+    }
+
+    @Test
+    @DisplayName("Resilience: Handle null skill lists cleanly without NPE and propagate real candidateId")
+    void testEvaluateMatchNullSkillsSafe() {
+        MatchResult result = matchingService.evaluateMatch(
+                "cand-42", "Backend dev", null, -1, "Java Role", "Desc", null
+        );
+        assertEquals("cand-42", result.candidateId());
+        assertNotNull(result.matchedSkills());
+        assertNotNull(result.missingSkills());
+    }
+
+    @Test
+    @DisplayName("AI Integration: Return structured LLM MatchResult directly when ChatClient succeeds")
+    void testEvaluateMatchAiHappyPath() {
+        var reqSpec = mock(ChatClient.ChatClientRequestSpec.class);
+        var callSpec = mock(ChatClient.CallResponseSpec.class);
+        MatchResult expected = new MatchResult("cand-9", 92, "AI score", List.of("Java"), List.of(), "STRONG_MATCH");
+
+        when(chatClient.prompt()).thenReturn(reqSpec);
+        when(reqSpec.user(anyString())).thenReturn(reqSpec);
+        when(reqSpec.call()).thenReturn(callSpec);
+        when(callSpec.entity(MatchResult.class)).thenReturn(expected);
+
+        MatchResult actual = matchingService.evaluateMatch(
+                "cand-9", "Summary", List.of("Java"), 6, "Senior", "Job desc", List.of("Java"));
+        assertEquals(92, actual.score());
+        assertEquals("STRONG_MATCH", actual.recommendation());
     }
 }

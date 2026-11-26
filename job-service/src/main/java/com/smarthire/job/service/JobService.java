@@ -65,7 +65,8 @@ public class JobService {
                 .companyId(companyId)
                 .title(req.title())
                 .description(req.description())
-                .requiredSkills(String.join(",", req.requiredSkills()))
+                // Normalize comma-delimited skills so keyword queries in search-service match consistently.
+                .requiredSkills(req.requiredSkills() != null ? String.join(",", req.requiredSkills()) : "")
                 .niceToHaveSkills(req.niceToHaveSkills() != null ? String.join(",", req.niceToHaveSkills()) : "")
                 .location(req.location())
                 .jobType(req.jobType())
@@ -94,6 +95,10 @@ public class JobService {
         if (!job.getCompanyId().equals(companyId)) {
             throw new SecurityException("Unauthorized: company does not own this job");
         }
+        // Idempotent guard: skip duplicate DB writes and Kafka re-indexing if already active.
+        if (job.getStatus() == JobStatus.ACTIVE) {
+            return mapToResponse(job);
+        }
 
         job.setStatus(JobStatus.ACTIVE);
         job = jobRepository.save(job);
@@ -112,6 +117,10 @@ public class JobService {
         if (!job.getCompanyId().equals(companyId)) {
             throw new SecurityException("Unauthorized: company does not own this job");
         }
+        // Idempotent guard: avoid duplicate search-index deletes when closing an already closed job.
+        if (job.getStatus() == JobStatus.CLOSED) {
+            return mapToResponse(job);
+        }
 
         job.setStatus(JobStatus.CLOSED);
         job = jobRepository.save(job);
@@ -120,16 +129,20 @@ public class JobService {
         return mapToResponse(job);
     }
 
+    // Read-only transaction avoids Hibernate dirty-checking snapshot allocation under heavy catalog traffic.
+    @Transactional(readOnly = true)
     public JobResponse getJob(UUID jobId) {
         Job job = jobRepository.findById(jobId)
                 .orElseThrow(() -> new IllegalArgumentException("Job not found: " + jobId));
         return mapToResponse(job);
     }
 
+    @Transactional(readOnly = true)
     public Page<JobResponse> getActiveJobs(Pageable pageable) {
         return jobRepository.findByStatus(JobStatus.ACTIVE, pageable).map(this::mapToResponse);
     }
 
+    @Transactional(readOnly = true)
     public Page<JobResponse> getCompanyJobs(UUID companyId, Pageable pageable) {
         return jobRepository.findByCompanyId(companyId, pageable).map(this::mapToResponse);
     }

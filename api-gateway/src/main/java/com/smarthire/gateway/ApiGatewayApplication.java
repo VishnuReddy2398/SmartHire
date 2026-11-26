@@ -18,14 +18,19 @@ public class ApiGatewayApplication {
     @Bean
     public KeyResolver ipKeyResolver() {
         return exchange -> {
+            // Read the left-most client hop from X-Forwarded-For so proxy chains rate-limit the caller, not the load balancer.
             String forwardedFor = exchange.getRequest().getHeaders().getFirst("X-Forwarded-For");
             if (forwardedFor != null && !forwardedFor.isBlank()) {
-                return Mono.just(forwardedFor.split(",")[0].trim());
+                String clientIp = forwardedFor.split(",")[0].trim();
+                if (!clientIp.isEmpty()) {
+                    return Mono.just(clientIp);
+                }
             }
             InetSocketAddress remoteAddress = exchange.getRequest().getRemoteAddress();
             if (remoteAddress != null && remoteAddress.getAddress() != null) {
                 return Mono.just(remoteAddress.getAddress().getHostAddress());
             }
+            // Fallback key prevents empty Mono from bypassing the Redis rate-limiter filter.
             return Mono.just("unknown");
         };
     }

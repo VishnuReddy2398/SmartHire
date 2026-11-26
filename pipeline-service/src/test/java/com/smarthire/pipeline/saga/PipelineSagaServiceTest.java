@@ -336,4 +336,23 @@ class PipelineSagaServiceTest {
         assertNotNull(sagaService.getApplicationHistory(appId, strangerId, "ADMIN"));
         assertThrows(SecurityException.class, () -> sagaService.getApplicationHistory(appId, strangerId, "CANDIDATE"));
     }
+
+    @Test
+    @DisplayName("Concurrency: Concurrent duplicate InboxEvent constraint violation is absorbed safely")
+    void testConcurrentDuplicateInboxConstraint() {
+        UUID appId = UUID.randomUUID();
+        String message = """
+                {
+                    "applicationId": "%s",
+                    "score": 80
+                }
+                """.formatted(appId);
+
+        when(inboxRepository.existsByMessageId(anyString())).thenReturn(false);
+        when(inboxRepository.save(any(InboxEvent.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("duplicate"));
+
+        assertDoesNotThrow(() -> sagaService.handleAiMatchCompleted(message));
+        verify(applicationRepository, never()).findById(any());
+    }
 }

@@ -67,7 +67,14 @@ public class ApplicationCreatedKafkaConsumer {
             );
 
             String json = objectMapper.writeValueAsString(payload);
-            kafkaTemplate.send(aiMatchCompletedTopic, applicationId, json);
+            var future = kafkaTemplate.send(aiMatchCompletedTopic, applicationId, json);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for ai.match.completed applicationId={}: {}", applicationId, ex.getMessage());
+                    }
+                });
+            }
             log.info("Emitted ai.match.completed for applicationId={}, score={}", applicationId, result.score());
 
         } catch (Exception e) {

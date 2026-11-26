@@ -98,18 +98,21 @@ public class CandidateService {
         return mapToResponse(profile);
     }
 
+    @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileByUserId(UUID userId) {
         CandidateProfile profile = profileRepository.findByUserId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Profile not found for user: " + userId));
         return mapToResponse(profile);
     }
 
+    @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileById(UUID id) {
         CandidateProfile profile = profileRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
         return mapToResponse(profile);
     }
 
+    @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileById(UUID id, UUID requesterId, String role) {
         CandidateProfile profile = profileRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
@@ -118,6 +121,7 @@ public class CandidateService {
         boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
         boolean isRecruiter = "RECRUITER".equalsIgnoreCase(role) || "COMPANY".equalsIgnoreCase(role);
 
+        // Enforce row-level visibility so candidates can hide or restrict profiles even against authenticated peers.
         com.smarthire.candidate.entity.ProfileVisibility visibility = profile.getProfileVisibility();
         if (visibility == com.smarthire.candidate.entity.ProfileVisibility.PRIVATE && !isOwner && !isAdmin) {
             throw new SecurityException("This candidate profile is private");
@@ -136,7 +140,7 @@ public class CandidateService {
         profile.setResumeFileKey(fileKey);
         profileRepository.save(profile);
 
-        // Publish event to Kafka to trigger AI Service async resume parsing
+        // Publish event asynchronously to Kafka so HTTP upload returns in <50ms while AI parsing runs off-thread.
         try {
             Map<String, Object> payload = Map.of(
                     "messageId", UUID.randomUUID().toString(),
@@ -146,7 +150,14 @@ public class CandidateService {
                     "originalFilename", originalFilename
             );
             String json = objectMapper.writeValueAsString(payload);
-            kafkaTemplate.send(resumeUploadedTopic, profile.getId().toString(), json);
+            var future = kafkaTemplate.send(resumeUploadedTopic, profile.getId().toString(), json);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for candidate.resume.uploaded candidateId={}: {}", profile.getId(), ex.getMessage());
+                    }
+                });
+            }
             log.info("Emitted candidate.resume.uploaded event for candidateId={}", profile.getId());
         } catch (Exception e) {
             log.error("Failed to emit candidate.resume.uploaded event: {}", e.getMessage());
@@ -163,6 +174,9 @@ public class CandidateService {
         log.info("Received ai.resume.parsed event: {}", message);
         try {
             JsonNode root = objectMapper.readTree(message);
+            if (!root.has("candidateId") || root.get("candidateId").asText("").isBlank()) {
+                return;
+            }
             UUID candidateId = UUID.fromString(root.get("candidateId").asText());
 
             Optional<CandidateProfile> optProfile = profileRepository.findById(candidateId);
@@ -174,13 +188,15 @@ public class CandidateService {
             CandidateProfile profile = optProfile.get();
 
             if (root.has("headline") && !root.get("headline").isNull()) {
-                profile.setHeadline(root.get("headline").asText());
+                // Clamp to VARCHAR(200) column bound so verbose LLM headlines never cause DataIntegrityViolation loops.
+                String headline = root.get("headline").asText();
+                profile.setHeadline(headline.length() > 200 ? headline.substring(0, 200) : headline);
             }
             if (root.has("summary") && !root.get("summary").isNull()) {
                 profile.setSummary(root.get("summary").asText());
             }
             if (root.has("experienceYears") && !root.get("experienceYears").isNull()) {
-                profile.setExperienceYears(root.get("experienceYears").asInt());
+                profile.setExperienceYears(Math.max(0, root.get("experienceYears").asInt()));
             }
             if (root.has("skills") && root.get("skills").isArray()) {
                 List<String> skills = new ArrayList<>();

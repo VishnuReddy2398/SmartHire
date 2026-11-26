@@ -164,11 +164,12 @@ class SearchControllerTest {
         when(searchService.searchJobs(eq("java"), any(), any(), any(Pageable.class)))
                 .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 100), 0));
 
-        mockMvc.perform(get("/api/search/jobs?q=java&size=5000"))
+        mockMvc.perform(get("/api/search/jobs?q=java&size=5000&page=999"))
                 .andExpect(status().isOk());
 
         org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
         verify(searchService).searchJobs(eq("java"), any(), any(), captor.capture());
         org.junit.jupiter.api.Assertions.assertEquals(100, captor.getValue().getPageSize());
+        org.junit.jupiter.api.Assertions.assertEquals(99, captor.getValue().getPageNumber());
     }
 }

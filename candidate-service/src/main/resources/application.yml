@@ -1,6 +1,13 @@
 server:
   port: 8083
   shutdown: graceful
+  tomcat:
+    threads:
+      max: 200
+      min-spare: 20
+    accept-count: 100
+  compression:
+    enabled: true
   error:
     include-stacktrace: never
     include-message: never
@@ -8,16 +15,23 @@ server:
 spring:
   application:
     name: candidate-service
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   datasource:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/smarthire_candidate
     username: ${POSTGRES_USER:smarthire}
     password: ${POSTGRES_PASSWORD:smarthire_secret_change_me}
     driver-class-name: org.postgresql.Driver
     hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+      maximum-pool-size: 25
+      minimum-idle: 5
+      connection-timeout: 3000
+      leak-detection-threshold: 10000
       pool-name: CandidateHikariPool
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     properties:
@@ -33,6 +47,8 @@ spring:
       password: ${REDIS_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      concurrency: 3
     consumer:
       group-id: candidate-service-group
       auto-offset-reset: earliest
@@ -41,6 +57,9 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      compression-type: lz4
+      properties:
+        linger.ms: 5
 
 smarthire:
   storage:

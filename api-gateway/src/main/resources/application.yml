@@ -1,6 +1,11 @@
 server:
   port: 8080
   shutdown: graceful
+  # Compress JSON responses over the wire to cut mobile/browser latency under peak concurrency.
+  compression:
+    enabled: true
+    mime-types: application/json,text/plain
+    min-response-size: 1024
   error:
     include-stacktrace: never
     include-message: never
@@ -13,8 +18,19 @@ spring:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
       password: ${REDIS_PASSWORD:}
+      # Fail fast on Redis hiccups instead of blocking Netty event-loop threads.
+      timeout: 2s
   cloud:
     gateway:
+      # Bound downstream Netty connection pools and socket timeouts so slow pods cannot exhaust gateway memory.
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 15s
+        pool:
+          type: elastic
+          max-connections: 500
+          max-idle-time: 30s
+          acquire-timeout: 5000
       routes:
         # Auth Service Route
         - id: auth-service
@@ -52,22 +68,48 @@ spring:
           predicates:
             - Path=/api/notifications/**
 
-        # Search Service Route
+        # Search Service Route (rate-limited to protect Elasticsearch heap under scraping bursts)
         - id: search-service
           uri: http://${SEARCH_SERVICE_HOST:localhost}:8086
           predicates:
             - Path=/api/search/**
+          filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 50
+                redis-rate-limiter.burstCapacity: 100
+                key-resolver: "#{@ipKeyResolver}"
 
-        # AI Service Route
+        # AI Service Route (rate-limited + circuit-broken so LLM stalls degrade cleanly)
         - id: ai-service
           uri: http://${AI_SERVICE_HOST:localhost}:8087
           predicates:
             - Path=/api/ai/**
           filters:
+            - name: RequestRateLimiter
+              args:
+                redis-rate-limiter.replenishRate: 10
+                redis-rate-limiter.burstCapacity: 20
+                key-resolver: "#{@ipKeyResolver}"
             - name: CircuitBreaker
               args:
                 name: aiCircuitBreaker
                 fallbackUri: forward:/fallback/ai
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      # Open quickly on 50% upstream failures so recruiter UI shows fallback instead of piling up threads.
+      aiCircuitBreaker:
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 5
+  timelimiter:
+    instances:
+      aiCircuitBreaker:
+        timeoutDuration: 12s
 
       default-filters:
         - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_FIRST

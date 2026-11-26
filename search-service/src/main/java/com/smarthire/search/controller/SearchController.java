@@ -60,9 +60,12 @@ public class SearchController {
     }
 
     private Pageable clampPageable(Pageable pageable) {
-        if (pageable.getPageSize() > 100) {
-            return org.springframework.data.domain.PageRequest.of(
-                    Math.max(0, pageable.getPageNumber()), 100, pageable.getSort());
+        int safeSize = Math.min(100, Math.max(1, pageable.getPageSize()));
+        // Keep offset+size within Elasticsearch's 10,000 result-window ceiling to prevent heap OOM and query failures.
+        int maxPage = Math.max(0, (10000 / safeSize) - 1);
+        int safePage = Math.min(maxPage, Math.max(0, pageable.getPageNumber()));
+        if (safeSize != pageable.getPageSize() || safePage != pageable.getPageNumber()) {
+            return org.springframework.data.domain.PageRequest.of(safePage, safeSize, pageable.getSort());
         }
         return pageable;
     }

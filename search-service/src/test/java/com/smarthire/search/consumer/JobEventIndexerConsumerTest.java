@@ -97,4 +97,11 @@ class JobEventIndexerConsumerTest {
         assertDoesNotThrow(() -> consumer.onJobClosed(malformedJson));
         verify(searchService, never()).removeJob(any());
     }
+
+    @Test
+    @DisplayName("Hardening: Ignore job.published payload missing an id instead of NPE poison-pill")
+    void testOnJobPublishedMissingId() {
+        assertDoesNotThrow(() -> consumer.onJobPublished("{\"title\":\"Orphan\"}"));
+        verify(searchService, never()).indexJob(any());
+    }
 }

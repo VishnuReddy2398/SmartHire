@@ -118,4 +118,25 @@ class ResumeUploadKafkaConsumerTest {
         java.nio.file.Files.deleteIfExists(resumeFile);
         java.nio.file.Files.deleteIfExists(tempDir);
     }
+
+    @Test
+    @DisplayName("Hardening: Block path-traversal fileKey from reading outside shared upload directory")
+    void testOnResumeUploadedBlocksPathTraversal() throws Exception {
+        java.nio.file.Path tempDir = java.nio.file.Files.createTempDirectory("smarthire-safe-root");
+        ReflectionTestUtils.setField(consumer, "uploadDir", tempDir.toString());
+        when(resumeParserService.parseResumeText("Candidate application profile for secret.pdf"))
+                .thenReturn(new ResumeParseResult("C", null, null, "Eng", "Sum", List.of("Java"), 2, List.of(), List.of()));
+
+        consumer.onResumeUploaded("""
+                {
+                  "candidateId": "cand-sec-1",
+                  "fileKey": "../../../../etc/passwd",
+                  "originalFilename": "secret.pdf"
+                }
+                """);
+
+        verify(resumeParserService, never()).extractTextFromFile(any());
+        verify(kafkaTemplate, times(1)).send(eq("ai.resume.parsed"), eq("cand-sec-1"), anyString());
+        java.nio.file.Files.deleteIfExists(tempDir);
+    }
 }

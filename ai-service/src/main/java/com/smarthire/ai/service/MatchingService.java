@@ -35,7 +35,20 @@ public class MatchingService {
 
     public MatchResult evaluateMatch(String candidateSummary, List<String> candidateSkills, int candidateExpYears,
                                       String jobTitle, String jobDescription, List<String> requiredSkills) {
-        log.info("Evaluating candidate fit against job '{}'", jobTitle);
+        return evaluateMatch("unknown", candidateSummary, candidateSkills, candidateExpYears,
+                jobTitle, jobDescription, requiredSkills);
+    }
+
+    public MatchResult evaluateMatch(String candidateId, String candidateSummary, List<String> candidateSkills, int candidateExpYears,
+                                      String jobTitle, String jobDescription, List<String> requiredSkills) {
+        log.info("Evaluating candidate fit candidateId={} against job '{}'", candidateId, jobTitle);
+
+        // Normalize nullable lists up front so prompt formatting never throws NPE before reaching fallback logic.
+        List<String> safeReqSkills = requiredSkills != null ? requiredSkills : List.of();
+        List<String> safeCandSkills = candidateSkills != null ? candidateSkills : List.of();
+        String safeJobDesc = truncate(jobDescription, 4000);
+        String safeCandSummary = truncate(candidateSummary, 2500);
+        String safeCandidateId = (candidateId != null && !candidateId.isBlank()) ? candidateId : "unknown";
 
         String prompt = """
                 Evaluate candidate suitability for this position.
@@ -50,39 +63,52 @@ public class MatchingService {
                 
                 Score the match from 0 to 100 with clear architectural justification.
                 """.formatted(
-                jobTitle,
-                String.join(", ", requiredSkills),
-                jobDescription,
-                candidateSummary,
-                String.join(", ", candidateSkills),
-                candidateExpYears
+                truncate(jobTitle, 200),
+                String.join(", ", safeReqSkills),
+                safeJobDesc,
+                safeCandSummary,
+                String.join(", ", safeCandSkills),
+                Math.max(0, candidateExpYears)
         );
 
         try {
-            return chatClient.prompt()
+            MatchResult aiResult = chatClient.prompt()
                     .user(prompt)
                     .call()
                     .entity(MatchResult.class);
+            if (aiResult != null) {
+                return aiResult;
+            }
         } catch (Exception e) {
             log.warn("Match evaluation fallback used: {}", e.getMessage());
-            List<String> matched = (requiredSkills != null && candidateSkills != null)
-                    ? requiredSkills.stream()
-                        .filter(req -> candidateSkills.stream().anyMatch(c -> c.trim().equalsIgnoreCase(req.trim())))
-                        .toList()
-                    : List.of();
-            int matchedCount = matched.size();
-            int totalReq = (requiredSkills != null && !requiredSkills.isEmpty()) ? requiredSkills.size() : 1;
-            int score = Math.min(100, Math.max(30, (matchedCount * 100) / totalReq));
-            String verdict = score >= 75 ? "STRONG_MATCH" : (score >= 60 ? "MODERATE_MATCH" : "LOW_MATCH");
-
-            return new MatchResult(
-                    "candidate-1",
-                    score,
-                    "Automated heuristic fallback: candidate matches " + matchedCount + " of " + totalReq + " required skills.",
-                    matched,
-                    List.of(),
-                    verdict
-            );
         }
+
+        // Deterministic heuristic fallback guarantees availability on LLM 429/timeout and reports exact missing skills.
+        List<String> matched = safeReqSkills.stream()
+                .filter(req -> safeCandSkills.stream().anyMatch(c -> c.trim().equalsIgnoreCase(req.trim())))
+                .toList();
+        List<String> missing = safeReqSkills.stream()
+                .filter(req -> matched.stream().noneMatch(m -> m.trim().equalsIgnoreCase(req.trim())))
+                .toList();
+        int matchedCount = matched.size();
+        int totalReq = !safeReqSkills.isEmpty() ? safeReqSkills.size() : 1;
+        int score = Math.min(100, Math.max(0, (matchedCount * 100) / totalReq));
+        String verdict = score >= 75 ? "STRONG_MATCH" : (score >= 60 ? "MODERATE_MATCH" : "LOW_MATCH");
+
+        return new MatchResult(
+                safeCandidateId,
+                score,
+                "Automated heuristic fallback: candidate matches " + matchedCount + " of " + totalReq + " required skills.",
+                matched,
+                missing,
+                verdict
+        );
+    }
+
+    private String truncate(String value, int maxLen) {
+        if (value == null) {
+            return "";
+        }
+        return value.length() > maxLen ? value.substring(0, maxLen) : value;
     }
 }

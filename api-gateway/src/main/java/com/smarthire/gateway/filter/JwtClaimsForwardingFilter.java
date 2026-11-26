@@ -51,6 +51,7 @@ public class JwtClaimsForwardingFilter implements GlobalFilter, Ordered {
 
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+        // Strip spoofable internal headers before reading SecurityContext so unauthenticated callers cannot forge identities.
         ServerWebExchange sanitizedExchange = stripIdentityHeaders(exchange);
 
         return sanitizedExchange.getPrincipal()
@@ -68,6 +69,7 @@ public class JwtClaimsForwardingFilter implements GlobalFilter, Ordered {
             return chain.filter(mutateRequestWithClaims(exchange, jwt));
         }
 
+        // Non-blocking Redis lookup enforces immediate logout revocation while onErrorReturn(false) preserves availability on transient Redis glitches.
         return redisTemplate.hasKey("blacklist:" + jwt.getTokenValue())
                 .onErrorReturn(false)
                 .flatMap(blacklisted -> {
