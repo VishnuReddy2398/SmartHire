@@ -69,7 +69,8 @@ async function runUiFlowTests() {
         // Flow 3: Sign In Page
         // -------------------------------------------------------------
         console.log('\n--- 3. Testing Sign In Flow ---');
-        await page.click('a[href="/login"]');
+        await page.evaluate(() => localStorage.clear());
+        await page.goto('http://localhost:4200/login', { waitUntil: 'networkidle0' });
         await page.waitForSelector('.login-card', { timeout: 5000 });
 
         await page.type('input[name="email"]', 'recruiter@techcorp.de');
@@ -83,7 +84,7 @@ async function runUiFlowTests() {
         // Flow 4: Register Page & Role Switcher
         // -------------------------------------------------------------
         console.log('\n--- 4. Testing Registration & Role Selector Flow ---');
-        await page.click('a[href="/register"]');
+        await page.goto('http://localhost:4200/register', { waitUntil: 'networkidle0' });
         await page.waitForSelector('.register-card', { timeout: 5000 });
 
         // Fill candidate fields

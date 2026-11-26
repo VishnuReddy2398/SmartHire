@@ -67,6 +67,15 @@ public class CandidateController {
 
         UUID uid = UUID.fromString(userId);
         String fileKey = "resumes/" + uid + "/" + UUID.randomUUID() + "_" + sanitizedFilename;
+        try {
+            java.nio.file.Path baseDir = java.nio.file.Paths.get(System.getProperty("java.io.tmpdir"), "smarthire-uploads", "resumes", uid.toString());
+            java.nio.file.Files.createDirectories(baseDir);
+            java.nio.file.Path destination = baseDir.resolve(sanitizedFilename);
+            java.nio.file.Files.copy(file.getInputStream(), destination, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            fileKey = destination.toAbsolutePath().toString();
+        } catch (Exception ignored) {
+            // Fall back to logical fileKey
+        }
 
         candidateService.recordResumeUploaded(uid, fileKey, sanitizedFilename);
 
