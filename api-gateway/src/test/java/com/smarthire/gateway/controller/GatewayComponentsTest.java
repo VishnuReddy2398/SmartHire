@@ -55,10 +55,11 @@ class GatewayComponentsTest {
     }
 
     @Test
-    @DisplayName("GatewaySecurityConfig should build HS256 ReactiveJwtDecoder from shared secret")
+    @DisplayName("GatewaySecurityConfig should build HS256 ReactiveJwtDecoder and reject weak secrets")
     void testReactiveJwtDecoderBean() {
         GatewaySecurityConfig config = new GatewaySecurityConfig();
         ReactiveJwtDecoder decoder = config.reactiveJwtDecoder("404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970");
         assertNotNull(decoder);
+        assertThrows(IllegalArgumentException.class, () -> config.reactiveJwtDecoder("too-short-secret"));
     }
 }

@@ -145,6 +145,9 @@ public class AuthService {
 
         User user = userRepository.findById(token.getUserId())
                 .orElseThrow(() -> new IllegalStateException("User not found for refresh token"));
+        if (!user.isEnabled() || !user.isAccountNonLocked()) {
+            throw new SecurityException("Account is disabled or locked");
+        }
 
         // Refresh Token Rotation: Revoke old, issue new
         token.setRevoked(true);
@@ -205,8 +208,14 @@ public class AuthService {
 
     private void checkRateLimit(String email) {
         String count = redisTemplate.opsForValue().get(FAILED_ATTEMPTS_PREFIX + email);
-        if (count != null && Integer.parseInt(count) >= MAX_FAILED_ATTEMPTS) {
-            throw new IllegalStateException("Account temporarily locked due to excessive failed attempts. Try again in 15 minutes.");
+        if (count != null) {
+            try {
+                if (Integer.parseInt(count) >= MAX_FAILED_ATTEMPTS) {
+                    throw new IllegalStateException("Account temporarily locked due to excessive failed attempts. Try again in 15 minutes.");
+                }
+            } catch (NumberFormatException ignored) {
+                redisTemplate.delete(FAILED_ATTEMPTS_PREFIX + email);
+            }
         }
     }
 
@@ -223,11 +232,13 @@ public class AuthService {
     }
 
     private void auditLogin(UUID userId, String email, String ip, String ua, boolean success, String reason) {
+        String safeIp = (ip != null && ip.length() > 64) ? ip.substring(0, 64) : ip;
+        String safeUa = (ua != null && ua.length() > 280) ? ua.substring(0, 280) : ua;
         LoginAudit audit = LoginAudit.builder()
                 .userId(userId)
                 .email(email)
-                .ipAddress(ip)
-                .userAgent(ua)
+                .ipAddress(safeIp)
+                .userAgent(safeUa)
                 .success(success)
                 .reason(reason)
                 .build();

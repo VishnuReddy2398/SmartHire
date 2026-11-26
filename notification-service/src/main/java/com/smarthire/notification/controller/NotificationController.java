@@ -25,7 +25,10 @@ public class NotificationController {
     public ResponseEntity<Page<Notification>> getMyNotifications(
             @RequestHeader("X-User-Id") String userId,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(notificationService.getMyNotifications(UUID.fromString(userId), pageable));
+        Pageable safePage = pageable.getPageSize() > 100
+                ? org.springframework.data.domain.PageRequest.of(Math.max(0, pageable.getPageNumber()), 100, pageable.getSort())
+                : pageable;
+        return ResponseEntity.ok(notificationService.getMyNotifications(UUID.fromString(userId), safePage));
     }
 
     @PutMapping("/{id}/read")

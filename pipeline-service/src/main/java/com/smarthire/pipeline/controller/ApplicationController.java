@@ -58,10 +58,11 @@ public class ApplicationController {
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
         requireRecruiterRole(role);
+        Pageable safePage = clampPageable(pageable);
         if ("ADMIN".equalsIgnoreCase(role.trim())) {
-            return ResponseEntity.ok(applicationRepository.findByJobId(jobId, pageable).map(sagaService::mapToResponse));
+            return ResponseEntity.ok(applicationRepository.findByJobId(jobId, safePage).map(sagaService::mapToResponse));
         }
-        return ResponseEntity.ok(applicationRepository.findByJobIdAndCompanyId(jobId, UUID.fromString(userId), pageable)
+        return ResponseEntity.ok(applicationRepository.findByJobIdAndCompanyId(jobId, UUID.fromString(userId), safePage)
                 .map(sagaService::mapToResponse));
     }
 
@@ -71,7 +72,7 @@ public class ApplicationController {
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 50) Pageable pageable) {
         requireRecruiterRole(role);
-        return ResponseEntity.ok(applicationRepository.findByCompanyId(UUID.fromString(userId), pageable)
+        return ResponseEntity.ok(applicationRepository.findByCompanyId(UUID.fromString(userId), clampPageable(pageable))
                 .map(sagaService::mapToResponse));
     }
 
@@ -79,7 +80,7 @@ public class ApplicationController {
     public ResponseEntity<Page<ApplicationResponse>> getMyApplications(
             @RequestHeader("X-User-Id") String candidateUserId,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(applicationRepository.findByCandidateId(UUID.fromString(candidateUserId), pageable)
+        return ResponseEntity.ok(applicationRepository.findByCandidateId(UUID.fromString(candidateUserId), clampPageable(pageable))
                 .map(sagaService::mapToResponse));
     }
 
@@ -89,6 +90,14 @@ public class ApplicationController {
             @RequestHeader("X-User-Id") String userId,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
         return ResponseEntity.ok(sagaService.getApplicationHistory(id, UUID.fromString(userId), role));
+    }
+
+    private Pageable clampPageable(Pageable pageable) {
+        if (pageable.getPageSize() > 100) {
+            return org.springframework.data.domain.PageRequest.of(
+                    Math.max(0, pageable.getPageNumber()), 100, pageable.getSort());
+        }
+        return pageable;
     }
 
     private void requireRecruiterRole(String role) {

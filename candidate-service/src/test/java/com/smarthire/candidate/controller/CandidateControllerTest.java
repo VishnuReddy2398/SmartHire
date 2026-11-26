@@ -173,4 +173,66 @@ class CandidateControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.status").value(403));
     }
+
+    @Test
+    @DisplayName("Hardening: Reject executable script disguised as .pdf via magic-bytes check")
+    void testUploadResumeSpoofedSignatureRejected() throws Exception {
+        UUID userId = UUID.randomUUID();
+        MockMultipartFile spoofedPdf = new MockMultipartFile(
+                "file",
+                "exploit.pdf",
+                "application/pdf",
+                "#!/bin/bash\nrm -rf /".getBytes()
+        );
+
+        mockMvc.perform(multipart("/api/candidates/resume/upload")
+                        .file(spoofedPdf)
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("File content does not match declared document signature"));
+
+        verify(candidateService, never()).recordResumeUploaded(any(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Hardening: Accept valid DOCX ZIP magic bytes (PK\\x03\\x04)")
+    void testUploadValidDocxSignature() throws Exception {
+        UUID userId = UUID.randomUUID();
+        byte[] docxBytes = new byte[]{0x50, 0x4B, 0x03, 0x04, 0x14, 0x00, 0x00, 0x00};
+        MockMultipartFile docx = new MockMultipartFile(
+                "file",
+                "cv.docx",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                docxBytes
+        );
+
+        doNothing().when(candidateService).recordResumeUploaded(eq(userId), anyString(), anyString());
+
+        mockMvc.perform(multipart("/api/candidates/resume/upload")
+                        .file(docx)
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PROCESSING"));
+    }
+
+    @Test
+    @DisplayName("Hardening: Accept valid DOC OLE2 magic bytes")
+    void testUploadValidDocSignature() throws Exception {
+        UUID userId = UUID.randomUUID();
+        byte[] docBytes = new byte[]{(byte) 0xD0, (byte) 0xCF, 0x11, (byte) 0xE0, 0x00, 0x00};
+        MockMultipartFile doc = new MockMultipartFile(
+                "file",
+                "cv.doc",
+                "application/msword",
+                docBytes
+        );
+
+        doNothing().when(candidateService).recordResumeUploaded(eq(userId), anyString(), anyString());
+
+        mockMvc.perform(multipart("/api/candidates/resume/upload")
+                        .file(doc)
+                        .header("X-User-Id", userId.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PROCESSING"));
+    }
 }

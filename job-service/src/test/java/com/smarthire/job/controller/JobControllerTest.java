@@ -200,4 +200,36 @@ class JobControllerTest {
                         .header("X-User-Role", "CANDIDATE"))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("Hardening: Clamp oversized page size (>100) to 100 on GET /api/jobs")
+    void testListJobsClampsOversizedPageSize() throws Exception {
+        when(jobService.getActiveJobs(any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), org.springframework.data.domain.PageRequest.of(0, 100), 0));
+
+        mockMvc.perform(get("/api/jobs?page=0&size=50000"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(jobService).getActiveJobs(captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(100, captor.getValue().getPageSize());
+    }
+
+    @Test
+    @DisplayName("POST /api/jobs should return 400 Validation Failed when required fields are blank")
+    void testCreateJobValidationFailed() throws Exception {
+        JobCreateRequest invalidReq = new JobCreateRequest(
+                "", "", List.of(), List.of(), "", JobType.FULL_TIME,
+                null, null, null, null, "EUR"
+        );
+
+        mockMvc.perform(post("/api/jobs")
+                        .header("X-User-Id", UUID.randomUUID().toString())
+                        .header("X-User-Role", "RECRUITER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(invalidReq)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("Validation Failed"))
+                .andExpect(jsonPath("$.validationErrors").isMap());
+    }
 }

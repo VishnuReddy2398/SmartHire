@@ -1,5 +1,9 @@
 server:
   port: 8081
+  shutdown: graceful
+  error:
+    include-stacktrace: never
+    include-message: never
 
 spring:
   application:

@@ -131,4 +131,19 @@ class NotificationServiceTest {
         assertTrue(ex.getMessage().contains("Notification not found"));
         verify(notificationRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Hardening: Reject CRLF email header injection in recipient email or subject")
+    void testRejectEmailHeaderInjection() {
+        UUID recipientId = UUID.randomUUID();
+
+        assertThrows(IllegalArgumentException.class, () ->
+                notificationService.queueEmailNotification(recipientId, "user@test.com\r\nBcc: attacker@evil.com", "Hi", "Body"));
+        assertThrows(IllegalArgumentException.class, () ->
+                notificationService.queueEmailNotification(recipientId, "user@test.com", "Subject\nX-Injected: yes", "Body"));
+        assertThrows(IllegalArgumentException.class, () ->
+                notificationService.queueEmailNotification(recipientId, "not-an-email", "Hi", "Body"));
+
+        verify(rabbitTemplate, never()).convertAndSend(anyString(), anyString(), any(Object.class));
+    }
 }

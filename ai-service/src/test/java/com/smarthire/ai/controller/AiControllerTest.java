@@ -183,4 +183,26 @@ class AiControllerTest {
 
         verify(recruiterAgent, never()).handleChat(any());
     }
+
+    @Test
+    @DisplayName("Hardening: Reject oversized chat query (>1000 chars), blank title, and empty resume file")
+    void testInputValidationHardening() throws Exception {
+        ChatRequest oversizedChat = new ChatRequest("c1", "q".repeat(1001), null);
+        mockMvc.perform(post("/api/ai/chat")
+                        .header("X-User-Role", "RECRUITER")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(oversizedChat)))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/ai/enrich-jd")
+                        .header("X-User-Role", "RECRUITER")
+                        .param("title", "   ")
+                        .contentType(MediaType.TEXT_PLAIN)
+                        .content("Valid description"))
+                .andExpect(status().isBadRequest());
+
+        MockMultipartFile emptyFile = new MockMultipartFile("file", "empty.pdf", "application/pdf", new byte[0]);
+        mockMvc.perform(multipart("/api/ai/parse-resume").file(emptyFile))
+                .andExpect(status().isBadRequest());
+    }
 }

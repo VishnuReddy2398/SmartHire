@@ -198,4 +198,20 @@ class ApplicationControllerTest {
                 .andExpect(jsonPath("$[0].toStatus").value("APPLIED"))
                 .andExpect(jsonPath("$[0].triggeredBy").value("CANDIDATE"));
     }
+
+    @Test
+    @DisplayName("GET /api/applications/candidate/mine should return candidate applications with clamped page size")
+    void testGetMyApplicationsAndPageClamp() throws Exception {
+        UUID candId = UUID.randomUUID();
+        when(applicationRepository.findByCandidateId(eq(candId), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 100), 0));
+
+        mockMvc.perform(get("/api/applications/candidate/mine?size=9999")
+                        .header("X-User-Id", candId.toString()))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(applicationRepository).findByCandidateId(eq(candId), captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(100, captor.getValue().getPageSize());
+    }
 }

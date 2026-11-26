@@ -72,4 +72,26 @@ class OutboxPublisherTest {
         verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
         verify(outboxEventRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("Should leave outbox event unpublished when Kafka broker fails so next tick retries")
+    void testKafkaFailureLeavesUnpublished() {
+        OutboxEvent event = OutboxEvent.builder()
+                .id(UUID.randomUUID())
+                .aggregateId(UUID.randomUUID())
+                .topic("job.published")
+                .payload("{}")
+                .published(false)
+                .build();
+
+        when(outboxEventRepository.findPendingEvents(any(Pageable.class))).thenReturn(List.of(event));
+        CompletableFuture<SendResult<String, String>> failedFuture = new CompletableFuture<>();
+        failedFuture.completeExceptionally(new RuntimeException("Broker down"));
+        when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(failedFuture);
+
+        outboxPublisher.publishPendingEvents();
+
+        org.junit.jupiter.api.Assertions.assertFalse(event.isPublished());
+        verify(outboxEventRepository, never()).save(any());
+    }
 }

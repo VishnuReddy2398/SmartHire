@@ -26,7 +26,8 @@ public class SearchController {
             @RequestParam(required = false) String location,
             @RequestParam(required = false) String skill,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(searchService.searchJobs(q, location, skill, pageable));
+        validateQueryLength(q);
+        return ResponseEntity.ok(searchService.searchJobs(q, location, skill, clampPageable(pageable)));
     }
 
     @GetMapping("/candidates")
@@ -36,7 +37,8 @@ public class SearchController {
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
         requireRecruiterRole(role);
-        return ResponseEntity.ok(searchService.searchCandidates(q, skill, pageable));
+        validateQueryLength(q);
+        return ResponseEntity.ok(searchService.searchCandidates(q, skill, clampPageable(pageable)));
     }
 
     @PostMapping("/jobs/index")
@@ -55,6 +57,20 @@ public class SearchController {
         requireRecruiterRole(role);
         searchService.indexCandidate(doc);
         return ResponseEntity.ok().build();
+    }
+
+    private Pageable clampPageable(Pageable pageable) {
+        if (pageable.getPageSize() > 100) {
+            return org.springframework.data.domain.PageRequest.of(
+                    Math.max(0, pageable.getPageNumber()), 100, pageable.getSort());
+        }
+        return pageable;
+    }
+
+    private void validateQueryLength(String q) {
+        if (q != null && q.length() > 200) {
+            throw new IllegalArgumentException("Search query cannot exceed 200 characters");
+        }
     }
 
     private void requireRecruiterRole(String role) {

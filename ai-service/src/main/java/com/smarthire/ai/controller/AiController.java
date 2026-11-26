@@ -27,6 +27,12 @@ public class AiController {
 
     @PostMapping("/parse-resume")
     public ResponseEntity<ResumeParseResult> parseResume(@RequestParam("file") MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Uploaded resume file cannot be empty");
+        }
+        if (file.getSize() > 10 * 1024 * 1024) {
+            throw new IllegalArgumentException("Uploaded resume exceeds 10MB limit");
+        }
         return ResponseEntity.ok(resumeParserService.parseResume(file));
     }
 
@@ -36,7 +42,13 @@ public class AiController {
             @RequestBody String description,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
         requireRecruiterRole(role);
-        return ResponseEntity.ok(jdEnrichmentService.enrichJobDescription(title, description));
+        if (title == null || title.isBlank() || title.length() > 200) {
+            throw new IllegalArgumentException("Invalid job title");
+        }
+        if (description == null || description.isBlank() || description.length() > 20000) {
+            throw new IllegalArgumentException("Job description must be between 1 and 20000 characters");
+        }
+        return ResponseEntity.ok(jdEnrichmentService.enrichJobDescription(title.trim(), description));
     }
 
     @PostMapping("/match")
@@ -60,6 +72,9 @@ public class AiController {
             @RequestBody ChatRequest request,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
         requireRecruiterRole(role);
+        if (request == null || request.query() == null || request.query().isBlank() || request.query().length() > 1000) {
+            throw new IllegalArgumentException("Chat query must be between 1 and 1000 characters");
+        }
         return ResponseEntity.ok(recruiterAgent.handleChat(request));
     }
 

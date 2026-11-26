@@ -207,4 +207,17 @@ class JobServiceTest {
         when(jobRepository.findById(any())).thenReturn(Optional.empty());
         assertThrows(IllegalArgumentException.class, () -> jobService.getJob(UUID.randomUUID()));
     }
+
+    @Test
+    @DisplayName("Should return paged active jobs and company jobs")
+    void testGetActiveAndCompanyJobs() {
+        UUID companyId = UUID.randomUUID();
+        Job job = Job.builder().id(UUID.randomUUID()).companyId(companyId).title("Backend").requiredSkills("Java").status(JobStatus.ACTIVE).build();
+        var pageReq = org.springframework.data.domain.PageRequest.of(0, 10);
+        when(jobRepository.findByStatus(JobStatus.ACTIVE, pageReq)).thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(job)));
+        when(jobRepository.findByCompanyId(companyId, pageReq)).thenReturn(new org.springframework.data.domain.PageImpl<>(java.util.List.of(job)));
+
+        assertEquals(1, jobService.getActiveJobs(pageReq).getTotalElements());
+        assertEquals(1, jobService.getCompanyJobs(companyId, pageReq).getTotalElements());
+    }
 }

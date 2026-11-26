@@ -89,6 +89,16 @@ public class CandidateController {
             return ResponseEntity.badRequest().body(Map.of("error", "Only PDF, DOCX, and DOC resume formats are supported"));
         }
 
+        byte[] fileBytes;
+        try {
+            fileBytes = file.getBytes();
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Unable to read uploaded file"));
+        }
+        if (!hasValidDocumentSignature(fileBytes, lowerName)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "File content does not match declared document signature"));
+        }
+
         UUID uid = UUID.fromString(userId);
         String storedFilename = UUID.randomUUID() + "_" + sanitizedFilename;
         String fileKey;
@@ -102,7 +112,7 @@ public class CandidateController {
             if (!destination.startsWith(baseDir)) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid file path"));
             }
-            Files.copy(file.getInputStream(), destination, StandardCopyOption.REPLACE_EXISTING);
+            Files.write(destination, fileBytes);
             fileKey = destination.toAbsolutePath().toString();
         } catch (Exception e) {
             throw new IllegalStateException("Failed to persist uploaded resume file", e);
@@ -115,5 +125,22 @@ public class CandidateController {
                 "fileKey", fileKey,
                 "status", "PROCESSING"
         ));
+    }
+
+    private boolean hasValidDocumentSignature(byte[] bytes, String lowerName) {
+        if (bytes == null || bytes.length < 4) {
+            return false;
+        }
+        if (lowerName.endsWith(".pdf")) {
+            return bytes[0] == '%' && bytes[1] == 'P' && bytes[2] == 'D' && bytes[3] == 'F';
+        }
+        if (lowerName.endsWith(".docx")) {
+            return bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04;
+        }
+        if (lowerName.endsWith(".doc")) {
+            return (bytes[0] & 0xFF) == 0xD0 && (bytes[1] & 0xFF) == 0xCF
+                    && (bytes[2] & 0xFF) == 0x11 && (bytes[3] & 0xFF) == 0xE0;
+        }
+        return false;
     }
 }

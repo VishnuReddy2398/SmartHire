@@ -152,4 +152,23 @@ class SearchControllerTest {
 
         verify(searchService, times(1)).indexCandidate(any(CandidateDocument.class));
     }
+
+    @Test
+    @DisplayName("Hardening: Reject search query > 200 chars and clamp oversized page size to 100")
+    void testSearchHardeningGuards() throws Exception {
+        String longQuery = "x".repeat(201);
+        mockMvc.perform(get("/api/search/jobs").param("q", longQuery))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
+
+        when(searchService.searchJobs(eq("java"), any(), any(), any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(), PageRequest.of(0, 100), 0));
+
+        mockMvc.perform(get("/api/search/jobs?q=java&size=5000"))
+                .andExpect(status().isOk());
+
+        org.mockito.ArgumentCaptor<Pageable> captor = org.mockito.ArgumentCaptor.forClass(Pageable.class);
+        verify(searchService).searchJobs(eq("java"), any(), any(), captor.capture());
+        org.junit.jupiter.api.Assertions.assertEquals(100, captor.getValue().getPageSize());
+    }
 }

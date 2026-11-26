@@ -56,4 +56,11 @@ class JwtTokenProviderTest {
         assertFalse(jwtTokenProvider.validateToken(""));
         assertFalse(jwtTokenProvider.validateToken(null));
     }
+
+    @Test
+    @DisplayName("Hardening: Reject weak JWT secret shorter than 256 bits")
+    void testRejectWeakSecret() {
+        assertThrows(IllegalArgumentException.class, () -> new JwtTokenProvider("short_secret", 900000L, "issuer"));
+        assertThrows(IllegalArgumentException.class, () -> new JwtTokenProvider(null, 900000L, "issuer"));
+    }
 }

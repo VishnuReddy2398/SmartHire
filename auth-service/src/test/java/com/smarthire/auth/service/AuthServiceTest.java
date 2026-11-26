@@ -259,4 +259,45 @@ class AuthServiceTest {
 
         assertThrows(IllegalArgumentException.class, () -> authService.refresh(new RefreshRequest("revoked_tok")));
     }
+
+    @Test
+    @DisplayName("Hardening: Reject refresh token for disabled or locked account")
+    void testRefreshDisabledUserRejected() {
+        UUID userId = UUID.randomUUID();
+        RefreshToken validToken = RefreshToken.builder()
+                .userId(userId)
+                .token("valid_tok")
+                .revoked(false)
+                .expiresAt(Instant.now().plusSeconds(3600))
+                .build();
+        User disabledUser = User.builder()
+                .id(userId)
+                .email("disabled@test.com")
+                .enabled(false)
+                .accountNonLocked(true)
+                .build();
+
+        when(refreshTokenRepository.findByToken("valid_tok")).thenReturn(Optional.of(validToken));
+        when(userRepository.findById(userId)).thenReturn(Optional.of(disabledUser));
+
+        assertThrows(SecurityException.class, () -> authService.refresh(new RefreshRequest("valid_tok")));
+    }
+
+    @Test
+    @DisplayName("Hardening: Truncate oversized User-Agent and survive corrupted Redis rate counter")
+    void testLoginCorruptedCounterAndLongUa() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder().id(userId).email("safe@test.com").role(Role.CANDIDATE).build();
+        when(valueOperations.get("login:attempts:safe@test.com")).thenReturn("not-a-number");
+        when(userRepository.findByEmail("safe@test.com")).thenReturn(Optional.of(user));
+        when(jwtTokenProvider.generateAccessToken(user)).thenReturn("tok");
+        when(jwtTokenProvider.getAccessTokenExpirationMs()).thenReturn(900000L);
+        when(refreshTokenRepository.save(any())).thenAnswer(i -> i.getArgument(0));
+
+        String hugeUa = "A".repeat(500);
+        AuthResponse res = authService.login(new LoginRequest("safe@test.com", "Pass123!"), "127.0.0.1", hugeUa);
+
+        assertEquals("tok", res.accessToken());
+        verify(loginAuditRepository, times(1)).save(argThat(a -> a.getUserAgent().length() <= 280));
+    }
 }

@@ -58,7 +58,7 @@ public class JobController {
 
     @GetMapping
     public ResponseEntity<Page<JobResponse>> listJobs(@PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(jobService.getActiveJobs(pageable));
+        return ResponseEntity.ok(jobService.getActiveJobs(clampPageable(pageable)));
     }
 
     @GetMapping("/company")
@@ -67,7 +67,15 @@ public class JobController {
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
         requireRecruiterRole(role);
-        return ResponseEntity.ok(jobService.getCompanyJobs(UUID.fromString(userId), pageable));
+        return ResponseEntity.ok(jobService.getCompanyJobs(UUID.fromString(userId), clampPageable(pageable)));
+    }
+
+    private Pageable clampPageable(Pageable pageable) {
+        if (pageable.getPageSize() > 100) {
+            return org.springframework.data.domain.PageRequest.of(
+                    Math.max(0, pageable.getPageNumber()), 100, pageable.getSort());
+        }
+        return pageable;
     }
 
     private void requireRecruiterRole(String role) {
