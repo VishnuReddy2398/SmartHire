@@ -57,7 +57,7 @@ services:
       - "${POSTGRES_PORT:-5432}:5432"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
       POSTGRES_DB: smarthire_auth
       PGDATA: /var/lib/postgresql/data/pgdata
       TZ: UTC
@@ -239,7 +239,7 @@ services:
   # Kafka UI (provectus/kafka-ui — free, open source)
   # ──────────────────────────────────────────────────────────────────────────
   kafka-ui:
-    image: provectus/kafka-ui:latest
+    image: provectuslabs/kafka-ui:v0.7.2
     container_name: smarthire-kafka-ui
     restart: unless-stopped
     networks:
@@ -277,7 +277,7 @@ services:
       - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-smarthire}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbit_secret}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-rabbit_secret_change_me}
       RABBITMQ_DEFAULT_VHOST: /smarthire
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "-rabbit log_levels [{connection,error},{default,warning}]"
     volumes:
@@ -363,7 +363,7 @@ services:
   # Qdrant Vector Database (latest)
   # ──────────────────────────────────────────────────────────────────────────
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant:v1.9.1
     container_name: smarthire-qdrant
     restart: unless-stopped
     networks:
@@ -689,6 +689,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       QDRANT_HOST: qdrant
       SEARCH_SERVICE_URL: http://search-service:8086
+      JOB_SERVICE_URL: http://job-service:8082
+      CANDIDATE_SERVICE_URL: http://candidate-service:8083
       RESUME_STORAGE_DIR: /var/smarthire/uploads
       OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-free-tier-key}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
@@ -702,7 +704,7 @@ services:
     networks:
       - smarthire-net
     ports:
-      - "80:80"
+      - "80:8080"
     depends_on:
       - api-gateway
 

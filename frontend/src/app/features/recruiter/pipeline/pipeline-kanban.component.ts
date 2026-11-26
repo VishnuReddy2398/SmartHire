@@ -25,15 +25,24 @@ interface CandidateCard {
         <div class="saga-badge">⚡ Kafka Saga Active</div>
       </div>
 
+      @if (errorMessage) {
+        <div style="padding: 12px 16px; margin-bottom: 16px; background: #fef2f2; color: #b91c1c; border-radius: 6px;">
+          {{ errorMessage }}
+        </div>
+      }
+
+      @if (loading) {
+        <div style="text-align: center; padding: 36px; color: #64748b;">Loading pipeline applications...</div>
+      } @else {
       <div class="kanban-board">
         <!-- APPLIED -->
         <div class="kanban-col">
           <div class="col-header">
             <span class="col-title">Applied</span>
-            <span class="col-count">{{ getByStatus('APPLIED').length }}</span>
+            <span class="col-count">{{ (grouped['APPLIED'] || []).length }}</span>
           </div>
           <div class="col-cards">
-            @for (cand of getByStatus('APPLIED'); track cand.id) {
+            @for (cand of (grouped['APPLIED'] || []); track cand.id) {
               <div class="kanban-card card-elevated">
                 <h4>{{ cand.candidateName }}</h4>
                 <div class="cand-headline">{{ cand.headline }}</div>
@@ -52,10 +61,10 @@ interface CandidateCard {
         <div class="kanban-col">
           <div class="col-header">
             <span class="col-title">Screening</span>
-            <span class="col-count">{{ getByStatus('SCREENING').length }}</span>
+            <span class="col-count">{{ (grouped['SCREENING'] || []).length }}</span>
           </div>
           <div class="col-cards">
-            @for (cand of getByStatus('SCREENING'); track cand.id) {
+            @for (cand of (grouped['SCREENING'] || []); track cand.id) {
               <div class="kanban-card card-elevated">
                 <h4>{{ cand.candidateName }}</h4>
                 <div class="cand-headline">{{ cand.headline }}</div>
@@ -73,10 +82,10 @@ interface CandidateCard {
         <div class="kanban-col">
           <div class="col-header">
             <span class="col-title">Shortlisted</span>
-            <span class="col-count">{{ getByStatus('SHORTLISTED').length }}</span>
+            <span class="col-count">{{ (grouped['SHORTLISTED'] || []).length }}</span>
           </div>
           <div class="col-cards">
-            @for (cand of getByStatus('SHORTLISTED'); track cand.id) {
+            @for (cand of (grouped['SHORTLISTED'] || []); track cand.id) {
               <div class="kanban-card card-elevated shortlisted-card">
                 <h4>{{ cand.candidateName }}</h4>
                 <div class="cand-headline">{{ cand.headline }}</div>
@@ -94,10 +103,10 @@ interface CandidateCard {
         <div class="kanban-col">
           <div class="col-header">
             <span class="col-title">Interview</span>
-            <span class="col-count">{{ getByStatus('INTERVIEW_SCHEDULED').length }}</span>
+            <span class="col-count">{{ (grouped['INTERVIEW_SCHEDULED'] || []).length }}</span>
           </div>
           <div class="col-cards">
-            @for (cand of getByStatus('INTERVIEW_SCHEDULED'); track cand.id) {
+            @for (cand of (grouped['INTERVIEW_SCHEDULED'] || []); track cand.id) {
               <div class="kanban-card card-elevated">
                 <h4>{{ cand.candidateName }}</h4>
                 <div class="cand-headline">{{ cand.headline }}</div>
@@ -115,10 +124,10 @@ interface CandidateCard {
         <div class="kanban-col">
           <div class="col-header">
             <span class="col-title">Offer</span>
-            <span class="col-count">{{ getByStatus('OFFER_EXTENDED').length }}</span>
+            <span class="col-count">{{ (grouped['OFFER_EXTENDED'] || []).length }}</span>
           </div>
           <div class="col-cards">
-            @for (cand of getByStatus('OFFER_EXTENDED'); track cand.id) {
+            @for (cand of (grouped['OFFER_EXTENDED'] || []); track cand.id) {
               <div class="kanban-card card-elevated offer-card">
                 <h4>{{ cand.candidateName }}</h4>
                 <div class="cand-headline">{{ cand.headline }}</div>
@@ -130,7 +139,25 @@ interface CandidateCard {
             }
           </div>
         </div>
+
+        <!-- OUTCOMES & ARCHIVE -->
+        <div class="kanban-col">
+          <div class="col-header">
+            <span class="col-title">Outcomes</span>
+            <span class="col-count">{{ (grouped['OUTCOMES'] || []).length }}</span>
+          </div>
+          <div class="col-cards">
+            @for (cand of (grouped['OUTCOMES'] || []); track cand.id) {
+              <div class="kanban-card card-elevated">
+                <h4>{{ cand.candidateName }}</h4>
+                <div class="cand-headline">{{ cand.headline }}</div>
+                <div class="score-badge">{{ cand.status }}</div>
+              </div>
+            }
+          </div>
+        </div>
       </div>
+      }
     </div>
   `,
   styles: [`
@@ -156,7 +183,7 @@ interface CandidateCard {
     }
     .kanban-board {
       display: grid;
-      grid-template-columns: repeat(5, 1fr);
+      grid-template-columns: repeat(6, minmax(220px, 1fr));
       gap: 16px;
       overflow-x: auto;
       min-height: 540px;
@@ -237,6 +264,7 @@ export class PipelineKanbanComponent implements OnInit {
   private pipelineService = inject(PipelineService);
 
   candidates: CandidateCard[] = [];
+  grouped: Record<string, CandidateCard[]> = {};
   loading = true;
   errorMessage = '';
 
@@ -257,6 +285,7 @@ export class PipelineKanbanComponent implements OnInit {
           score: app.aiMatchScore ?? 0,
           status: app.status
         }));
+        this.regroup();
         this.loading = false;
       },
       error: (err) => {
@@ -266,19 +295,36 @@ export class PipelineKanbanComponent implements OnInit {
     });
   }
 
-  getByStatus(status: string): CandidateCard[] {
-    return this.candidates.filter(c => c.status === status);
+  private regroup(): void {
+    const next: Record<string, CandidateCard[]> = {
+      APPLIED: [],
+      SCREENING: [],
+      SHORTLISTED: [],
+      INTERVIEW_SCHEDULED: [],
+      OFFER_EXTENDED: [],
+      OUTCOMES: []
+    };
+    for (const c of this.candidates) {
+      if (next[c.status]) {
+        next[c.status].push(c);
+      } else {
+        next['OUTCOMES'].push(c);
+      }
+    }
+    this.grouped = next;
   }
 
   move(cand: CandidateCard, targetStatus: string): void {
     const previousStatus = cand.status;
+    this.errorMessage = '';
     this.pipelineService.transitionStatus(cand.id, targetStatus).subscribe({
       next: (updated) => {
         cand.status = updated.status;
+        this.regroup();
       },
       error: (err) => {
         cand.status = previousStatus;
-        alert(err?.error?.message || 'Invalid status transition or insufficient permissions.');
+        this.errorMessage = err?.error?.message || 'Invalid status transition or insufficient permissions.';
       }
     });
   }

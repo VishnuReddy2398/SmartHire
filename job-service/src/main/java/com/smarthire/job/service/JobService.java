@@ -7,6 +7,7 @@ import com.smarthire.job.dto.JobResponse;
 import com.smarthire.job.entity.Job;
 import com.smarthire.job.entity.JobStatus;
 import com.smarthire.job.entity.OutboxEvent;
+import com.smarthire.job.exception.ResourceNotFoundException;
 import com.smarthire.job.repository.JobRepository;
 import com.smarthire.job.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
@@ -90,7 +91,7 @@ public class JobService {
     @Transactional
     public JobResponse publishJob(UUID jobId, UUID companyId) {
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("Job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found: " + jobId));
 
         if (!job.getCompanyId().equals(companyId)) {
             throw new SecurityException("Unauthorized: company does not own this job");
@@ -112,7 +113,7 @@ public class JobService {
     @Transactional
     public JobResponse closeJob(UUID jobId, UUID companyId) {
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("Job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found: " + jobId));
 
         if (!job.getCompanyId().equals(companyId)) {
             throw new SecurityException("Unauthorized: company does not own this job");
@@ -133,7 +134,19 @@ public class JobService {
     @Transactional(readOnly = true)
     public JobResponse getJob(UUID jobId) {
         Job job = jobRepository.findById(jobId)
-                .orElseThrow(() -> new IllegalArgumentException("Job not found: " + jobId));
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found: " + jobId));
+        return mapToResponse(job);
+    }
+
+    @Transactional(readOnly = true)
+    public JobResponse getJob(UUID jobId, UUID requesterId, String role) {
+        Job job = jobRepository.findById(jobId)
+                .orElseThrow(() -> new ResourceNotFoundException("Job not found: " + jobId));
+        boolean isOwner = requesterId != null && requesterId.equals(job.getCompanyId());
+        boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
+        if (job.getStatus() != JobStatus.ACTIVE && !isOwner && !isAdmin) {
+            throw new SecurityException("Unauthorized: draft or closed job postings are restricted to their owner");
+        }
         return mapToResponse(job);
     }
 

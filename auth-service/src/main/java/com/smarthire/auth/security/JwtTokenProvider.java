@@ -38,6 +38,7 @@ public class JwtTokenProvider {
         Instant expiry = now.plusMillis(accessTokenExpirationMs);
 
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getId().toString())
                 .issuer(issuer)
                 .issuedAt(Date.from(now))

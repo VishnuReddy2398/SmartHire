@@ -11,9 +11,23 @@ image:
   tag: "1.0.0"
   pullPolicy: IfNotPresent
 
+networkPolicy:
+  enabled: true
+
+persistence:
+  enabled: true
+  accessMode: ReadWriteMany
+  storageClassName: ""
+  size: 20Gi
+
+dependencies:
+  postgresInit:
+    enabled: false
+
 # ConfigMap shared non-secret environment variables
 config:
   springProfiles: prod
+  jwtIssuer: "http://auth-service:8081"
   postgresHost: "postgres-service"
   postgresPort: "5432"
   postgresUser: "smarthire"
@@ -156,7 +170,7 @@ services:
 
   frontend:
     name: frontend
-    port: 80
+    port: 8080
     replicas: 2
     resources:
       requests:
@@ -172,5 +186,5 @@ ingress:
   annotations:
     kubernetes.io/ingress.class: nginx
     cert-manager.io/cluster-issuer: letsencrypt-prod
-    nginx.ingress.kubernetes.io/proxy-body-size: "25m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "12m"
     nginx.ingress.kubernetes.io/proxy-read-timeout: "120"

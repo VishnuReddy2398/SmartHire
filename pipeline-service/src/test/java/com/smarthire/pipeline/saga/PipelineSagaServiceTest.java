@@ -355,4 +355,30 @@ class PipelineSagaServiceTest {
         assertDoesNotThrow(() -> sagaService.handleAiMatchCompleted(message));
         verify(applicationRepository, never()).findById(any());
     }
+
+    @Test
+    @DisplayName("CR-011: Persist OutboxEvent with candidateEmail when OutboxEventRepository is wired")
+    void testApplyPersistsOutboxEventAndEmail() {
+        UUID jobId = UUID.randomUUID();
+        UUID candidateId = UUID.randomUUID();
+        UUID companyId = UUID.randomUUID();
+        com.smarthire.pipeline.repository.OutboxEventRepository outboxRepo = mock(com.smarthire.pipeline.repository.OutboxEventRepository.class);
+        PipelineSagaService outboxSaga = new PipelineSagaService(
+                applicationRepository, eventRepository, inboxRepository, kafkaTemplate, objectMapper);
+        ReflectionTestUtils.setField(outboxSaga, "outboxEventRepository", outboxRepo);
+        ReflectionTestUtils.setField(outboxSaga, "applicationCreatedTopic", "application.created");
+
+        when(applicationRepository.existsByJobIdAndCandidateId(jobId, candidateId)).thenReturn(false);
+        when(applicationRepository.save(any(Application.class))).thenAnswer(i -> {
+            Application a = i.getArgument(0);
+            a.setId(UUID.randomUUID());
+            return a;
+        });
+
+        ApplicationResponse res = outboxSaga.applyForJob(new ApplyRequest(jobId, companyId), candidateId, "ada@dev.io");
+        assertEquals(ApplicationStatus.APPLIED, res.status());
+        verify(outboxRepo, times(1)).save(argThat(e ->
+                "application.created".equals(e.getTopic()) && e.getPayload().contains("ada@dev.io") && !e.isPublished()));
+        verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
+    }
 }

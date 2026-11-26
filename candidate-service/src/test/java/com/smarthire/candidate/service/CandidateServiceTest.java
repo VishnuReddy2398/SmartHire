@@ -264,4 +264,35 @@ class CandidateServiceTest {
         assertEquals(200, profile.getHeadline().length());
         assertEquals(0, profile.getExperienceYears());
     }
+
+    @Test
+    @DisplayName("CQRS Sync: Publish candidate.profile.updated and enforce RECRUITER_ONLY visibility")
+    void testProfileUpdatedEventAndVisibility() {
+        UUID ownerId = UUID.randomUUID();
+        UUID profileId = UUID.randomUUID();
+        CandidateProfile profile = CandidateProfile.builder()
+                .id(profileId)
+                .userId(ownerId)
+                .email("c@test.com")
+                .firstName("Dev")
+                .lastName("One")
+                .skills("Java,Kafka")
+                .profileVisibility(ProfileVisibility.RECRUITER_ONLY)
+                .experiences(new java.util.ArrayList<>())
+                .build();
+
+        when(profileRepository.findByUserId(ownerId)).thenReturn(Optional.of(profile));
+        when(profileRepository.save(any())).thenReturn(profile);
+
+        ReflectionTestUtils.setField(candidateService, "profileUpdatedTopic", "candidate.profile.updated");
+        CandidateProfileRequest req = new CandidateProfileRequest(
+                "Dev", "One", null, "Backend", "Bio", List.of("Java", "Kafka"),
+                4, "Berlin", List.of("Berlin"), true, null, null, ProfileVisibility.RECRUITER_ONLY, List.of());
+        candidateService.createOrUpdateProfile(req, ownerId, "c@test.com");
+        verify(kafkaTemplate, times(1)).send(eq("candidate.profile.updated"), eq(profileId.toString()), anyString());
+
+        when(profileRepository.findById(profileId)).thenReturn(Optional.of(profile));
+        assertThrows(SecurityException.class, () -> candidateService.getProfileById(profileId, UUID.randomUUID(), "CANDIDATE"));
+        assertDoesNotThrow(() -> candidateService.getProfileById(profileId, UUID.randomUUID(), "RECRUITER"));
+    }
 }

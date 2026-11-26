@@ -36,6 +36,9 @@ public class Application {
     @Column(name = "company_id", nullable = false)
     private UUID companyId;
 
+    @Column(name = "candidate_email", length = 150)
+    private String candidateEmail;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
     private ApplicationStatus status;

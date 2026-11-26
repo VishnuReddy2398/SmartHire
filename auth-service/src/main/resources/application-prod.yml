@@ -1,0 +1,10 @@
+# Production fail-fast overrides: refuse startup if critical secrets are missing rather than falling back to repository defaults.
+jwt:
+  secret: ${JWT_SECRET}
+
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD}
+  data:
+    redis:
+      password: ${REDIS_PASSWORD}

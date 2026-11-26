@@ -57,4 +57,21 @@ class CorrelationIdFilterTest {
         assertNull(MDC.get(CorrelationIdFilter.MDC_KEY));
         verify(response, times(1)).setHeader(CorrelationIdFilter.CORRELATION_ID_HEADER, existingId);
     }
+
+    @Test
+    @DisplayName("CR-013: Replace CRLF/malicious X-Correlation-ID header with fresh UUID")
+    void testRejectCrlfCorrelationId() throws ServletException, IOException {
+        HttpServletRequest request = mock(HttpServletRequest.class);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        FilterChain chain = mock(FilterChain.class);
+
+        when(request.getHeader(CorrelationIdFilter.CORRELATION_ID_HEADER)).thenReturn("bad-id\r\nX-Injected: true");
+        org.mockito.ArgumentCaptor<String> idCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        filter.doFilter(request, response, chain);
+
+        verify(response).setHeader(eq(CorrelationIdFilter.CORRELATION_ID_HEADER), idCaptor.capture());
+        assertFalse(idCaptor.getValue().contains("\r"));
+        assertFalse(idCaptor.getValue().contains("bad-id"));
+    }
 }

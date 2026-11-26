@@ -1,0 +1,27 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $backendServices := list "auth-service" "job-service" "candidate-service" "pipeline-service" "notification-service" "search-service" "ai-service" }}
+{{- range $svc := $backendServices }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $svc }}-ingress-policy
+  labels:
+    app.kubernetes.io/name: {{ $svc }}
+    {{- include "smarthire.labels" $ | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $svc }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: api-gateway
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ai-service
+{{- end }}
+{{- end }}

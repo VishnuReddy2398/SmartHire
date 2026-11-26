@@ -3,6 +3,7 @@ package com.smarthire.notification.service;
 import com.smarthire.notification.dto.EmailMessage;
 import com.smarthire.notification.entity.Notification;
 import com.smarthire.notification.entity.NotificationStatus;
+import com.smarthire.notification.exception.ResourceNotFoundException;
 import com.smarthire.notification.repository.NotificationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -57,7 +58,7 @@ public class NotificationService {
     @Transactional
     public void markAsRead(UUID notificationId, UUID userId) {
         Notification n = notificationRepository.findById(notificationId)
-                .orElseThrow(() -> new IllegalArgumentException("Notification not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Notification not found"));
         if (!n.getRecipientId().equals(userId)) {
             throw new SecurityException("Unauthorized");
         }

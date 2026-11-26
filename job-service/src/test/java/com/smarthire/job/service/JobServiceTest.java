@@ -239,4 +239,25 @@ class JobServiceTest {
         assertEquals(JobStatus.CLOSED, closeResp.status());
         verify(outboxEventRepository, never()).save(any());
     }
+
+    @Test
+    @DisplayName("CR-012: Block non-owner from reading DRAFT job while allowing owner and ADMIN")
+    void testDraftJobAccessControl() {
+        UUID jobId = UUID.randomUUID();
+        UUID ownerId = UUID.randomUUID();
+        UUID strangerId = UUID.randomUUID();
+        Job draftJob = Job.builder()
+                .id(jobId)
+                .companyId(ownerId)
+                .title("Secret Role")
+                .requiredSkills("Java")
+                .status(JobStatus.DRAFT)
+                .build();
+        when(jobRepository.findById(jobId)).thenReturn(Optional.of(draftJob));
+
+        assertThrows(SecurityException.class, () -> jobService.getJob(jobId, strangerId, "RECRUITER"));
+        assertThrows(SecurityException.class, () -> jobService.getJob(jobId, null, null));
+        assertEquals("Secret Role", jobService.getJob(jobId, ownerId, "RECRUITER").title());
+        assertEquals("Secret Role", jobService.getJob(jobId, strangerId, "ADMIN").title());
+    }
 }

@@ -11,6 +11,11 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
+import javax.xml.XMLConstants;
+import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
+import javax.xml.stream.XMLStreamReader;
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -18,6 +23,8 @@ import java.nio.file.Files;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 @Slf4j
 @Service
@@ -74,8 +81,18 @@ public class ResumeParserService {
             return new String(bytes, StandardCharsets.UTF_8).trim();
         }
 
+        // Native XXE-hardened OOXML (.docx) parser avoids shipping bloated Office dependencies while reading word/document.xml reliably.
+        boolean isDocxZip = (filename != null && filename.toLowerCase().endsWith(".docx"))
+                || (bytes.length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B && bytes[2] == 0x03 && bytes[3] == 0x04);
+        if (isDocxZip) {
+            String docxText = extractTextFromDocx(bytes);
+            if (!docxText.isBlank()) {
+                return docxText;
+            }
+        }
+
         try {
-            String tikaText = tika.parseToString(new java.io.ByteArrayInputStream(bytes));
+            String tikaText = tika.parseToString(new ByteArrayInputStream(bytes));
             if (tikaText != null && !tikaText.isBlank()) {
                 return tikaText.trim();
             }
@@ -83,8 +100,41 @@ public class ResumeParserService {
             // Fall through to UTF-8 text decode if non-binary fallback applies
         }
 
-        String utf8Fallback = new String(bytes, StandardCharsets.UTF_8).replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "").trim();
-        return utf8Fallback;
+        return new String(bytes, StandardCharsets.UTF_8).replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "").trim();
+    }
+
+    private String extractTextFromDocx(byte[] bytes) {
+        StringBuilder sb = new StringBuilder();
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(bytes))) {
+            ZipEntry entry;
+            int totalBytes = 0;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("word/document.xml".equals(entry.getName())) {
+                    XMLInputFactory factory = XMLInputFactory.newInstance();
+                    // Harden StAX against XML External Entity (XXE) injection on untrusted uploaded resumes.
+                    factory.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+                    factory.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+                    factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+                    XMLStreamReader reader = factory.createXMLStreamReader(zis);
+                    while (reader.hasNext() && totalBytes < 500_000) {
+                        int event = reader.next();
+                        if (event == XMLStreamConstants.CHARACTERS) {
+                            String text = reader.getText();
+                            if (text != null && !text.isBlank()) {
+                                sb.append(text);
+                                totalBytes += text.length();
+                            }
+                        } else if (event == XMLStreamConstants.END_ELEMENT && "p".equals(reader.getLocalName())) {
+                            sb.append('\n');
+                        }
+                    }
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("OOXML DOCX extraction failed: {}", e.getMessage());
+        }
+        return sb.toString().trim();
     }
 
     public ResumeParseResult parseResumeText(String resumeText) {

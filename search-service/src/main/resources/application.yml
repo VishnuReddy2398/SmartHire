@@ -20,11 +20,6 @@ spring:
     # Bound HTTP client waits so slow Elasticsearch nodes cannot stall search-service worker threads.
     connection-timeout: 3s
     socket-timeout: 5s
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     listener:
@@ -42,6 +37,7 @@ kafka:
   topics:
     job-published: job.published
     job-closed: job.closed
+    candidate-profile-updated: candidate.profile.updated
 
 management:
   endpoints:

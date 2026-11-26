@@ -71,12 +71,14 @@ resource "aws_internet_gateway" "gw" {
 }
 
 resource "aws_eip" "nat" {
+  count  = 2
   domain = "vpc"
 }
 
 resource "aws_nat_gateway" "nat" {
-  allocation_id = aws_eip.nat.id
-  subnet_id     = aws_subnet.public[0].id
+  count         = 2
+  allocation_id = aws_eip.nat[count.index].id
+  subnet_id     = aws_subnet.public[count.index].id
 }
 
 resource "aws_route_table" "public" {
@@ -95,23 +97,30 @@ resource "aws_route_table_association" "public" {
 }
 
 resource "aws_route_table" "private" {
+  count  = 2
   vpc_id = aws_vpc.smarthire_vpc.id
 
   route {
     cidr_block     = "0.0.0.0/0"
-    nat_gateway_id = aws_nat_gateway.nat.id
+    nat_gateway_id = aws_nat_gateway.nat[count.index].id
   }
 }
 
 resource "aws_route_table_association" "private" {
   count          = 2
   subnet_id      = aws_subnet.private[count.index].id
-  route_table_id = aws_route_table.private.id
+  route_table_id = aws_route_table.private[count.index].id
 }
 
 # -----------------------------------------------------------------------------
-# EKS Cluster (Elastic Kubernetes Service)
+# EKS Cluster (Elastic Kubernetes Service) with KMS Secret Envelope Encryption
 # -----------------------------------------------------------------------------
+resource "aws_kms_key" "eks_secrets" {
+  description             = "KMS key for EKS Kubernetes secrets envelope encryption"
+  deletion_window_in_days = 10
+  enable_key_rotation     = true
+}
+
 resource "aws_iam_role" "eks_cluster_role" {
   name = "smarthire-eks-cluster-role-${var.environment}"
 
@@ -139,6 +148,13 @@ resource "aws_eks_cluster" "cluster" {
     subnet_ids              = concat(aws_subnet.public[*].id, aws_subnet.private[*].id)
     endpoint_private_access = true
     endpoint_public_access  = var.environment != "prod"
+  }
+
+  encryption_config {
+    resources = ["secrets"]
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
   }
 
   depends_on = [aws_iam_role_policy_attachment.eks_cluster_policy]
@@ -231,13 +247,14 @@ resource "aws_db_instance" "postgres" {
   vpc_security_group_ids    = [aws_security_group.rds_sg.id]
   multi_az                  = true
   storage_encrypted         = true
+  backup_retention_period   = 7
   deletion_protection       = var.environment == "prod"
   skip_final_snapshot       = var.environment != "prod"
   final_snapshot_identifier = "smarthire-postgres-${var.environment}-final"
 }
 
 # -----------------------------------------------------------------------------
-# Amazon ElastiCache Redis Cluster
+# Amazon ElastiCache Redis Replication Group (Multi-AZ + TLS + KMS)
 # -----------------------------------------------------------------------------
 resource "aws_elasticache_subnet_group" "redis" {
   name       = "smarthire-redis-subnets"
@@ -256,15 +273,19 @@ resource "aws_security_group" "redis_sg" {
   }
 }
 
-resource "aws_elasticache_cluster" "redis" {
-  cluster_id           = "smarthire-redis-${var.environment}"
-  engine               = "redis"
-  node_type            = "cache.t4g.medium"
-  num_cache_nodes      = 1
-  parameter_group_name = "default.redis7"
-  port                 = 6379
-  subnet_group_name    = aws_elasticache_subnet_group.redis.name
-  security_group_ids   = [aws_security_group.redis_sg.id]
+resource "aws_elasticache_replication_group" "redis" {
+  replication_group_id       = "smarthire-redis-${var.environment}"
+  description                = "SmartHire Multi-AZ encrypted Redis cluster"
+  engine                     = "redis"
+  node_type                  = "cache.t4g.medium"
+  num_cache_clusters         = 2
+  automatic_failover_enabled = true
+  at_rest_encryption_enabled = true
+  transit_encryption_enabled = true
+  parameter_group_name       = "default.redis7"
+  port                       = 6379
+  subnet_group_name          = aws_elasticache_subnet_group.redis.name
+  security_group_ids         = [aws_security_group.redis_sg.id]
 }
 
 # -----------------------------------------------------------------------------

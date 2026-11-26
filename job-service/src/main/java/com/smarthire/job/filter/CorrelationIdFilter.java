@@ -24,7 +24,8 @@ public class CorrelationIdFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         String correlationId = request.getHeader(CORRELATION_ID_HEADER);
-        if (correlationId == null || correlationId.isBlank()) {
+        // Validate strict safe character set to prevent CRLF HTTP header splitting and forged log injection.
+        if (correlationId == null || !correlationId.matches("^[a-zA-Z0-9_-]{1,64}$")) {
             correlationId = UUID.randomUUID().toString();
         }
 

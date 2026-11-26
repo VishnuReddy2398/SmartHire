@@ -172,7 +172,7 @@ export class RegisterComponent {
   loading = false;
   errorMessage = '';
 
-  private http = inject(HttpClient);
+  private authService = inject(AuthService);
   private router = inject(Router);
 
   onSubmit(): void {
@@ -188,12 +188,10 @@ export class RegisterComponent {
       role: this.role
     };
 
-    this.http.post<any>('/api/auth/register', payload).subscribe({
-      next: (res) => {
+    // Route registration through AuthService so currentUser signal updates immediately for roleGuard & navbar.
+    this.authService.register(payload).subscribe({
+      next: () => {
         this.loading = false;
-        localStorage.setItem('access_token', res.accessToken);
-        localStorage.setItem('refresh_token', res.refreshToken);
-        localStorage.setItem('user', JSON.stringify(res));
         this.router.navigate(['/jobs']);
       },
       error: (err) => {

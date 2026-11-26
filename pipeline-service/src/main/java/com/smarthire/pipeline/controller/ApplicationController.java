@@ -13,6 +13,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -32,64 +35,95 @@ public class ApplicationController {
     @PostMapping("/apply")
     public ResponseEntity<ApplicationResponse> apply(
             @Valid @RequestBody ApplyRequest request,
-            @RequestHeader("X-User-Id") String candidateUserId,
-            @RequestHeader(value = "X-User-Role", required = false) String role) {
-        if (role == null || (!"CANDIDATE".equalsIgnoreCase(role.trim()) && !"ADMIN".equalsIgnoreCase(role.trim()))) {
+            @RequestHeader(value = "X-User-Id", required = false) String candidateUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "X-User-Email", required = false) String email) {
+        String effectiveRole = resolveRole(role);
+        if (effectiveRole == null || (!"CANDIDATE".equalsIgnoreCase(effectiveRole.trim()) && !"ADMIN".equalsIgnoreCase(effectiveRole.trim()))) {
             throw new SecurityException("Unauthorized: only candidates can apply for jobs");
         }
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(sagaService.applyForJob(request, UUID.fromString(candidateUserId)));
+                .body(sagaService.applyForJob(request, resolveUserId(candidateUserId), resolveEmail(email)));
     }
 
     @PutMapping("/{id}/status")
     public ResponseEntity<ApplicationResponse> transitionStatus(
             @PathVariable UUID id,
             @Valid @RequestBody StatusTransitionRequest request,
-            @RequestHeader("X-User-Id") String actorUserId,
-            @RequestHeader("X-User-Role") String role) {
+            @RequestHeader(value = "X-User-Id", required = false) String actorUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
         return ResponseEntity.ok(sagaService.transitionStatus(
-                id, request.targetStatus(), request.reason(), role, UUID.fromString(actorUserId)));
+                id, request.targetStatus(), request.reason(), resolveRole(role), resolveUserId(actorUserId)));
     }
 
     @GetMapping("/job/{jobId}")
     public ResponseEntity<Page<ApplicationResponse>> getApplicationsForJob(
             @PathVariable UUID jobId,
-            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
-        requireRecruiterRole(role);
+        String effectiveRole = resolveRole(role);
+        requireRecruiterRole(effectiveRole);
         Pageable safePage = clampPageable(pageable);
-        if ("ADMIN".equalsIgnoreCase(role.trim())) {
+        if ("ADMIN".equalsIgnoreCase(effectiveRole.trim())) {
             return ResponseEntity.ok(applicationRepository.findByJobId(jobId, safePage).map(sagaService::mapToResponse));
         }
-        return ResponseEntity.ok(applicationRepository.findByJobIdAndCompanyId(jobId, UUID.fromString(userId), safePage)
+        return ResponseEntity.ok(applicationRepository.findByJobIdAndCompanyId(jobId, resolveUserId(userId), safePage)
                 .map(sagaService::mapToResponse));
     }
 
     @GetMapping("/company/mine")
     public ResponseEntity<Page<ApplicationResponse>> getCompanyApplications(
-            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 50) Pageable pageable) {
-        requireRecruiterRole(role);
-        return ResponseEntity.ok(applicationRepository.findByCompanyId(UUID.fromString(userId), clampPageable(pageable))
+        requireRecruiterRole(resolveRole(role));
+        return ResponseEntity.ok(applicationRepository.findByCompanyId(resolveUserId(userId), clampPageable(pageable))
                 .map(sagaService::mapToResponse));
     }
 
     @GetMapping("/candidate/mine")
     public ResponseEntity<Page<ApplicationResponse>> getMyApplications(
-            @RequestHeader("X-User-Id") String candidateUserId,
+            @RequestHeader(value = "X-User-Id", required = false) String candidateUserId,
             @PageableDefault(size = 20) Pageable pageable) {
-        return ResponseEntity.ok(applicationRepository.findByCandidateId(UUID.fromString(candidateUserId), clampPageable(pageable))
+        return ResponseEntity.ok(applicationRepository.findByCandidateId(resolveUserId(candidateUserId), clampPageable(pageable))
                 .map(sagaService::mapToResponse));
     }
 
     @GetMapping("/{id}/events")
     public ResponseEntity<List<ApplicationEvent>> getApplicationHistory(
             @PathVariable UUID id,
-            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        return ResponseEntity.ok(sagaService.getApplicationHistory(id, UUID.fromString(userId), role));
+        return ResponseEntity.ok(sagaService.getApplicationHistory(id, resolveUserId(userId), resolveRole(role)));
+    }
+
+    // Bind identity strictly to the verified JWT principal when authenticated so direct east-west header spoofing fails.
+    private UUID resolveUserId(String headerUserId) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return UUID.fromString(jwtAuth.getToken().getSubject());
+        }
+        if (headerUserId == null || headerUserId.isBlank()) {
+            throw new SecurityException("Missing authenticated user identity");
+        }
+        return UUID.fromString(headerUserId);
+    }
+
+    private String resolveRole(String headerRole) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("role");
+        }
+        return headerRole;
+    }
+
+    private String resolveEmail(String headerEmail) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("email");
+        }
+        return headerEmail;
     }
 
     private Pageable clampPageable(Pageable pageable) {

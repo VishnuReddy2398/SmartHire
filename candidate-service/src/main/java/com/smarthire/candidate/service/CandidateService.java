@@ -6,6 +6,7 @@ import com.smarthire.candidate.dto.CandidateProfileRequest;
 import com.smarthire.candidate.dto.CandidateProfileResponse;
 import com.smarthire.candidate.entity.CandidateProfile;
 import com.smarthire.candidate.entity.WorkExperience;
+import com.smarthire.candidate.exception.ResourceNotFoundException;
 import com.smarthire.candidate.repository.CandidateProfileRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -46,6 +47,9 @@ public class CandidateService {
 
     @Value("${kafka.topics.candidate-resume-uploaded:candidate.resume.uploaded}")
     private String resumeUploadedTopic;
+
+    @Value("${kafka.topics.candidate-profile-updated:candidate.profile.updated}")
+    private String profileUpdatedTopic;
 
     @Transactional
     public CandidateProfileResponse createOrUpdateProfile(CandidateProfileRequest req, UUID userId, String email) {
@@ -94,28 +98,30 @@ public class CandidateService {
         }
 
         profile = profileRepository.save(profile);
+        CandidateProfileResponse response = mapToResponse(profile);
+        publishProfileUpdated(response);
         log.info("Saved candidate profile: userId={}", userId);
-        return mapToResponse(profile);
+        return response;
     }
 
     @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileByUserId(UUID userId) {
         CandidateProfile profile = profileRepository.findByUserId(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Profile not found for user: " + userId));
+                .orElseThrow(() -> new ResourceNotFoundException("Profile not found for user: " + userId));
         return mapToResponse(profile);
     }
 
     @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileById(UUID id) {
         CandidateProfile profile = profileRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Profile not found: " + id));
         return mapToResponse(profile);
     }
 
     @Transactional(readOnly = true)
     public CandidateProfileResponse getProfileById(UUID id, UUID requesterId, String role) {
         CandidateProfile profile = profileRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Profile not found: " + id));
+                .orElseThrow(() -> new ResourceNotFoundException("Profile not found: " + id));
 
         boolean isOwner = requesterId != null && requesterId.equals(profile.getUserId());
         boolean isAdmin = "ADMIN".equalsIgnoreCase(role);
@@ -135,7 +141,7 @@ public class CandidateService {
     @Transactional
     public void recordResumeUploaded(UUID userId, String fileKey, String originalFilename) {
         CandidateProfile profile = profileRepository.findByUserId(userId)
-                .orElseThrow(() -> new IllegalArgumentException("Profile not found for user: " + userId));
+                .orElseThrow(() -> new ResourceNotFoundException("Profile not found for user: " + userId));
 
         profile.setResumeFileKey(fileKey);
         profileRepository.save(profile);
@@ -205,10 +211,30 @@ public class CandidateService {
             }
 
             profileRepository.save(profile);
+            publishProfileUpdated(mapToResponse(profile));
             log.info("Successfully enriched candidate profile {} with AI-parsed resume data", candidateId);
 
         } catch (Exception e) {
             log.error("Failed to process ai.resume.parsed message: {}", e.getMessage(), e);
+        }
+    }
+
+    private void publishProfileUpdated(CandidateProfileResponse response) {
+        if (profileUpdatedTopic == null || profileUpdatedTopic.isBlank()) {
+            return;
+        }
+        try {
+            String json = objectMapper.writeValueAsString(response);
+            var future = kafkaTemplate.send(profileUpdatedTopic, response.id().toString(), json);
+            if (future != null) {
+                future.whenComplete((res, ex) -> {
+                    if (ex != null) {
+                        log.error("Async Kafka send failed for candidate.profile.updated id={}: {}", response.id(), ex.getMessage());
+                    }
+                });
+            }
+        } catch (Exception e) {
+            log.error("Failed to publish candidate.profile.updated event: {}", e.getMessage());
         }
     }
 

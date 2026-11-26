@@ -166,7 +166,8 @@ class JobControllerTest {
     void testGetJobNotFound() throws Exception {
         UUID jobId = UUID.randomUUID();
 
-        when(jobService.getJob(jobId)).thenThrow(new IllegalArgumentException("Job not found: " + jobId));
+        when(jobService.getJob(eq(jobId), any(), any()))
+                .thenThrow(new com.smarthire.job.exception.ResourceNotFoundException("Job not found: " + jobId));
 
         mockMvc.perform(get("/api/jobs/" + jobId))
                 .andExpect(status().isNotFound())

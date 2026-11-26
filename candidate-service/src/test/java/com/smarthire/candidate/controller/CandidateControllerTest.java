@@ -243,7 +243,7 @@ class CandidateControllerTest {
         byte[] pdfBytes = "%PDF-1.4\nhello".getBytes();
         MockMultipartFile pdf = new MockMultipartFile("file", "cv.pdf", "application/pdf", pdfBytes);
 
-        doThrow(new IllegalArgumentException("Profile not found"))
+        doThrow(new com.smarthire.candidate.exception.ResourceNotFoundException("Profile not found"))
                 .when(candidateService).recordResumeUploaded(eq(userId), anyString(), anyString());
 
         org.mockito.ArgumentCaptor<String> pathCaptor = org.mockito.ArgumentCaptor.forClass(String.class);
@@ -253,6 +253,35 @@ class CandidateControllerTest {
                 .andExpect(status().isNotFound());
 
         verify(candidateService).recordResumeUploaded(eq(userId), pathCaptor.capture(), eq("cv.pdf"));
-        org.junit.jupiter.api.Assertions.assertFalse(java.nio.file.Files.exists(java.nio.file.Path.of(pathCaptor.getValue())));
+        String storedKey = pathCaptor.getValue();
+        org.junit.jupiter.api.Assertions.assertTrue(storedKey.startsWith("resumes/"));
+        org.junit.jupiter.api.Assertions.assertFalse(java.nio.file.Files.exists(
+                java.nio.file.Path.of(System.getProperty("java.io.tmpdir"), "smarthire-uploads", storedKey)));
+    }
+
+    @Test
+    @DisplayName("CR-001/CR-010: GET /by-user/{userId} allows owner/recruiter and blocks unrelated candidate")
+    void testGetProfileByUserIdAuthorization() throws Exception {
+        UUID targetUserId = UUID.randomUUID();
+        UUID recruiterId = UUID.randomUUID();
+        UUID otherCandidateId = UUID.randomUUID();
+        CandidateProfileResponse resp = new CandidateProfileResponse(
+                UUID.randomUUID(), targetUserId, "c@test.com", "Ada", "Lovelace",
+                null, "Staff Engineer", "Math", List.of("Java"),
+                5, "London", List.of(), true, null, null, null,
+                ProfileVisibility.RECRUITER_ONLY, List.of(), Instant.now(), Instant.now()
+        );
+        when(candidateService.getProfileByUserId(targetUserId)).thenReturn(resp);
+
+        mockMvc.perform(get("/api/candidates/by-user/" + targetUserId)
+                        .header("X-User-Id", recruiterId.toString())
+                        .header("X-User-Role", "RECRUITER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.firstName").value("Ada"));
+
+        mockMvc.perform(get("/api/candidates/by-user/" + targetUserId)
+                        .header("X-User-Id", otherCandidateId.toString())
+                        .header("X-User-Role", "CANDIDATE"))
+                .andExpect(status().isForbidden());
     }
 }

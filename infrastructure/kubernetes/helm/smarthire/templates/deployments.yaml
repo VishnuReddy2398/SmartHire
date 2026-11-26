@@ -24,16 +24,24 @@ spec:
         app.kubernetes.io/name: {{ $service.name }}
         app.kubernetes.io/instance: {{ $.Release.Name }}
     spec:
-      {{- if ne $service.name "frontend" }}
       securityContext:
         runAsNonRoot: true
+        {{- if eq $service.name "frontend" }}
+        runAsUser: 101
+        fsGroup: 101
+        {{- else }}
         runAsUser: 10001
         fsGroup: 10001
-      {{- end }}
+        {{- end }}
       {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
       volumes:
         - name: resume-uploads
+          {{- if $.Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: smarthire-uploads-pvc
+          {{- else }}
           emptyDir: {}
+          {{- end }}
       {{- end }}
       containers:
         - name: {{ $service.name }}
@@ -42,17 +50,60 @@ spec:
           ports:
             - containerPort: {{ $service.port }}
               protocol: TCP
-          {{- if ne $service.name "frontend" }}
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
               drop:
                 - ALL
+          {{- if ne $service.name "frontend" }}
           envFrom:
             - configMapRef:
                 name: smarthire-config
-            - secretRef:
-                name: smarthire-secrets
+          # Inject only least-privilege secret keys needed by each microservice.
+          env:
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: JWT_SECRET
+            {{- if or (eq $service.name "auth-service") (eq $service.name "job-service") (eq $service.name "candidate-service") (eq $service.name "pipeline-service") (eq $service.name "notification-service") }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: POSTGRES_PASSWORD
+            {{- end }}
+            {{- if or (eq $service.name "auth-service") (eq $service.name "api-gateway") }}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: REDIS_PASSWORD
+            {{- end }}
+            {{- if eq $service.name "notification-service" }}
+            - name: RABBITMQ_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: RABBITMQ_PASSWORD
+            - name: MAIL_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: MAIL_USERNAME
+            - name: MAIL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: MAIL_PASSWORD
+            {{- end }}
+            {{- if eq $service.name "ai-service" }}
+            - name: OPENROUTER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: OPENROUTER_API_KEY
+            {{- end }}
           {{- end }}
           {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
           volumeMounts:

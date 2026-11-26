@@ -25,6 +25,7 @@ class AiSecurityAndExceptionTest {
 
         assertEquals(400, handler.handleIllegalArgument(new IllegalArgumentException("Bad input"), req).getStatusCode().value());
         assertEquals(403, handler.handleSecurity(new SecurityException("Denied"), req).getStatusCode().value());
+        assertEquals(413, handler.handlePayloadTooLarge(new org.springframework.web.multipart.MaxUploadSizeExceededException(1024L), req).getStatusCode().value());
         assertEquals(500, handler.handleGeneral(new RuntimeException("LLM error"), req).getStatusCode().value());
     }
 
@@ -32,6 +33,7 @@ class AiSecurityAndExceptionTest {
     @DisplayName("SecurityConfig & AiConfig should instantiate HS256 JwtDecoder and ChatClient")
     void testConfigBeans() {
         SecurityConfig securityConfig = new SecurityConfig();
+        assertThrows(IllegalArgumentException.class, () -> securityConfig.jwtDecoder("too-short"));
         assertNotNull(securityConfig.jwtDecoder("404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970"));
         Jwt jwt = new Jwt("tok", Instant.now(), Instant.now().plusSeconds(60),
                 Map.of("alg", "HS256"), Map.of("sub", "u1", "role", "RECRUITER"));

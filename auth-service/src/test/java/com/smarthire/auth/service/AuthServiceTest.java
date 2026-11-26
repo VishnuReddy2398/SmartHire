@@ -248,9 +248,11 @@ class AuthServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject revoked or expired refresh tokens")
+    @DisplayName("CR-015: Replay of already-revoked refresh token revokes entire user token family")
     void testRefreshRevokedToken() {
+        UUID userId = UUID.randomUUID();
         RefreshToken revoked = RefreshToken.builder()
+                .userId(userId)
                 .token("revoked_tok")
                 .revoked(true)
                 .expiresAt(Instant.now().plusSeconds(3600))
@@ -258,6 +260,7 @@ class AuthServiceTest {
         when(refreshTokenRepository.findByToken("revoked_tok")).thenReturn(Optional.of(revoked));
 
         assertThrows(IllegalArgumentException.class, () -> authService.refresh(new RefreshRequest("revoked_tok")));
+        verify(refreshTokenRepository, times(1)).revokeAllByUserId(userId);
     }
 
     @Test

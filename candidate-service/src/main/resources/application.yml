@@ -40,11 +40,6 @@ spring:
   flyway:
     enabled: true
     locations: classpath:db/migration
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     listener:
@@ -72,6 +67,7 @@ kafka:
   topics:
     candidate-resume-uploaded: candidate.resume.uploaded
     ai-resume-parsed: ai.resume.parsed
+    candidate-profile-updated: candidate.profile.updated
 
 management:
   endpoints:

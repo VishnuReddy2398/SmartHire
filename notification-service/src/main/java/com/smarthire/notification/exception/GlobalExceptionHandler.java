@@ -36,12 +36,20 @@ public class GlobalExceptionHandler {
         }
     }
 
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleNotFound(ResourceNotFoundException ex, HttpServletRequest request) {
+        String correlationId = MDC.get("correlationId");
+        log.warn("Notification not found [correlationId={}]: {}", correlationId, ex.getMessage());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ErrorResponse.of(404, "Not Found", ex.getMessage(), request.getRequestURI(), correlationId));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ErrorResponse> handleIllegalArgument(IllegalArgumentException ex, HttpServletRequest request) {
         String correlationId = MDC.get("correlationId");
-        log.warn("Resource not found or bad request [correlationId={}]: {}", correlationId, ex.getMessage());
-        return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                .body(ErrorResponse.of(404, "Not Found", ex.getMessage(), request.getRequestURI(), correlationId));
+        log.warn("Notification bad request [correlationId={}]: {}", correlationId, ex.getMessage());
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ErrorResponse.of(400, "Bad Request", ex.getMessage(), request.getRequestURI(), correlationId));
     }
 
     @ExceptionHandler(SecurityException.class)

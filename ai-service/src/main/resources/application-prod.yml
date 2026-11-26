@@ -1,0 +1,8 @@
+# Production fail-fast overrides: refuse startup if critical secrets are missing.
+jwt:
+  secret: ${JWT_SECRET}
+
+spring:
+  ai:
+    openai:
+      api-key: ${OPENROUTER_API_KEY}

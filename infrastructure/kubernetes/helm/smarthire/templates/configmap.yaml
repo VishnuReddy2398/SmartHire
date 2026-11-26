@@ -29,3 +29,6 @@ data:
   SEARCH_SERVICE_HOST: {{ .Values.config.searchServiceHost | quote }}
   AI_SERVICE_HOST: {{ .Values.config.aiServiceHost | quote }}
   SEARCH_SERVICE_URL: {{ printf "http://%s:8086" .Values.config.searchServiceHost | quote }}
+  JOB_SERVICE_URL: {{ printf "http://%s:8082" .Values.config.jobServiceHost | quote }}
+  CANDIDATE_SERVICE_URL: {{ printf "http://%s:8083" .Values.config.candidateServiceHost | quote }}
+  JWT_ISSUER: {{ .Values.config.jwtIssuer | quote }}

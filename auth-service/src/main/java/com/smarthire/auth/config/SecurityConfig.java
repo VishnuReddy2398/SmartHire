@@ -21,6 +21,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.SecurityFilterChain;
 
@@ -42,12 +43,22 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder(12);
     }
 
+    @Value("${jwt.issuer:}")
+    private String expectedIssuer;
+
     @Bean
     public JwtDecoder jwtDecoder(@Value("${jwt.secret}") String secret) {
+        if (secret == null || secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("JWT secret must be at least 32 bytes (256 bits)");
+        }
         SecretKey key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
-        return NimbusJwtDecoder.withSecretKey(key)
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
                 .macAlgorithm(MacAlgorithm.HS256)
                 .build();
+        if (expectedIssuer != null && !expectedIssuer.isBlank()) {
+            decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(expectedIssuer));
+        }
+        return decoder;
     }
 
     @Bean

@@ -138,12 +138,20 @@ public class AuthService {
         );
     }
 
-    @Transactional
+    // Commit token-family revocation when a revoked token replay is attempted instead of rolling it back on exception.
+    @Transactional(noRollbackFor = IllegalArgumentException.class)
     public AuthResponse refresh(RefreshRequest req) {
         RefreshToken token = refreshTokenRepository.findByToken(req.refreshToken())
                 .orElseThrow(() -> new IllegalArgumentException("Invalid refresh token"));
 
-        if (token.isRevoked() || token.getExpiresAt().isBefore(Instant.now())) {
+        if (token.isRevoked()) {
+            // RTR reuse detection: invalidate all tokens for this user if an already-rotated token is replayed.
+            if (token.getUserId() != null) {
+                refreshTokenRepository.revokeAllByUserId(token.getUserId());
+            }
+            throw new IllegalArgumentException("Refresh token is expired or revoked");
+        }
+        if (token.getExpiresAt().isBefore(Instant.now())) {
             throw new IllegalArgumentException("Refresh token is expired or revoked");
         }
 
@@ -239,7 +247,9 @@ public class AuthService {
     private void recordFailedAttempt(String email) {
         String key = FAILED_ATTEMPTS_PREFIX + email;
         Long attempts = redisTemplate.opsForValue().increment(key);
-        if (attempts != null && attempts == 1) {
+        Long ttl = redisTemplate.getExpire(key);
+        // Ensure TTL is always set on first failure or recovered if a prior increment crashed before expiring.
+        if ((attempts != null && attempts == 1) || (ttl != null && ttl < 0)) {
             redisTemplate.expire(key, Duration.ofMinutes(15));
         }
     }

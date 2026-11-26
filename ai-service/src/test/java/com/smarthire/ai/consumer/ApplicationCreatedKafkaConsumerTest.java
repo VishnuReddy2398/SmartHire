@@ -84,4 +84,41 @@ class ApplicationCreatedKafkaConsumerTest {
         assertDoesNotThrow(() -> consumer.onApplicationCreated("{ broken"));
         verify(kafkaTemplate, never()).send(anyString(), anyString(), anyString());
     }
+
+    @Test
+    @DisplayName("CR-010: Hydrate missing job and candidate context over bounded RestClient before scoring")
+    void testOnApplicationCreatedHydratesViaRestClient() {
+        org.springframework.web.client.RestClient.Builder builder = org.springframework.web.client.RestClient.builder();
+        org.springframework.test.web.client.MockRestServiceServer server =
+                org.springframework.test.web.client.MockRestServiceServer.bindTo(builder).build();
+        ApplicationCreatedKafkaConsumer hydratingConsumer = new ApplicationCreatedKafkaConsumer(
+                matchingService, kafkaTemplate, objectMapper, builder.build());
+        ReflectionTestUtils.setField(hydratingConsumer, "aiMatchCompletedTopic", "ai.match.completed");
+        ReflectionTestUtils.setField(hydratingConsumer, "jobServiceUrl", "http://job-service:8082");
+        ReflectionTestUtils.setField(hydratingConsumer, "candidateServiceUrl", "http://candidate-service:8083");
+
+        String appId = UUID.randomUUID().toString();
+        String candId = UUID.randomUUID().toString();
+        String jobId = UUID.randomUUID().toString();
+
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://job-service:8082/api/jobs/" + jobId))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"title\":\"Principal Java Dev\",\"description\":\"Distributed Kafka\",\"requiredSkills\":[\"Java\",\"Kafka\"]}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+        server.expect(org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo("http://candidate-service:8083/api/candidates/by-user/" + candId))
+                .andRespond(org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess(
+                        "{\"summary\":\"8y microservices\",\"experienceYears\":8,\"skills\":[\"Java\",\"Kafka\"]}",
+                        org.springframework.http.MediaType.APPLICATION_JSON));
+
+        when(matchingService.evaluateMatch(eq("8y microservices"), eq(List.of("Java", "Kafka")), eq(8),
+                eq("Principal Java Dev"), eq("Distributed Kafka"), eq(List.of("Java", "Kafka"))))
+                .thenReturn(new MatchResult(candId, 92, "Real hydrated fit", List.of("Java", "Kafka"), List.of(), "STRONG_MATCH"));
+
+        hydratingConsumer.onApplicationCreated("""
+                {"applicationId":"%s","candidateId":"%s","jobId":"%s"}
+                """.formatted(appId, candId, jobId));
+
+        server.verify();
+        verify(kafkaTemplate, times(1)).send(eq("ai.match.completed"), eq(appId), contains("\"score\":92"));
+    }
 }

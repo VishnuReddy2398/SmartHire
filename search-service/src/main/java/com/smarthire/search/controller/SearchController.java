@@ -8,6 +8,9 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Set;
@@ -36,7 +39,7 @@ public class SearchController {
             @RequestParam(required = false) String skill,
             @RequestHeader(value = "X-User-Role", required = false) String role,
             @PageableDefault(size = 20) Pageable pageable) {
-        requireRecruiterRole(role);
+        requireRecruiterRole(resolveRole(role));
         validateQueryLength(q);
         return ResponseEntity.ok(searchService.searchCandidates(q, skill, clampPageable(pageable)));
     }
@@ -45,7 +48,7 @@ public class SearchController {
     public ResponseEntity<Void> indexJobManual(
             @RequestBody JobDocument doc,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        requireRecruiterRole(role);
+        requireRecruiterRole(resolveRole(role));
         searchService.indexJob(doc);
         return ResponseEntity.ok().build();
     }
@@ -54,9 +57,17 @@ public class SearchController {
     public ResponseEntity<Void> indexCandidateManual(
             @RequestBody CandidateDocument doc,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        requireRecruiterRole(role);
+        requireRecruiterRole(resolveRole(role));
         searchService.indexCandidate(doc);
         return ResponseEntity.ok().build();
+    }
+
+    private String resolveRole(String headerRole) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("role");
+        }
+        return headerRole;
     }
 
     private Pageable clampPageable(Pageable pageable) {

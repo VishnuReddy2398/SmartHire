@@ -15,10 +15,14 @@ import static org.junit.jupiter.api.Assertions.*;
 class JobSecurityAndConfigTest {
 
     @Test
-    @DisplayName("GlobalExceptionHandler should map unexpected exceptions to 500 ErrorResponse")
+    @DisplayName("GlobalExceptionHandler should map 400, 403, 404, 409, and 500 ErrorResponse cleanly")
     void testGeneralExceptionHandler() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/jobs");
+        assertEquals(404, handler.handleNotFound(new ResourceNotFoundException("Missing"), req).getStatusCode().value());
+        assertEquals(400, handler.handleIllegalArgument(new IllegalArgumentException("Bad"), req).getStatusCode().value());
+        assertEquals(403, handler.handleSecurity(new SecurityException("Denied"), req).getStatusCode().value());
+        assertEquals(409, handler.handleConflict(new org.springframework.dao.OptimisticLockingFailureException("Race"), req).getStatusCode().value());
         var resp = handler.handleGeneral(new RuntimeException("DB pool exhausted"), req);
         assertEquals(500, resp.getStatusCode().value());
         assertNotNull(resp.getBody());
@@ -29,6 +33,7 @@ class JobSecurityAndConfigTest {
     @DisplayName("SecurityConfig & KafkaConfig should create HS256 JwtDecoder, authority converter, and Kafka topics")
     void testConfigs() {
         SecurityConfig config = new SecurityConfig();
+        assertThrows(IllegalArgumentException.class, () -> config.jwtDecoder("weak"));
         assertNotNull(config.jwtDecoder("404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970"));
         Jwt jwt = new Jwt("tok", Instant.now(), Instant.now().plusSeconds(60),
                 Map.of("alg", "HS256"), Map.of("sub", "u1", "role", "RECRUITER"));

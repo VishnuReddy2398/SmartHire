@@ -99,4 +99,45 @@ class ResumeParserServiceTest {
         assertEquals("Elena", result.fullName());
         assertEquals(9, result.experienceYears());
     }
+
+    @Test
+    @DisplayName("CR-007: Extract text from real OOXML .docx ZIP archive using XXE-hardened StAX reader")
+    void testExtractTextFromRealDocx() throws Exception {
+        java.io.ByteArrayOutputStream baos = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(baos)) {
+            zos.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));
+            String xml = """
+                    <?xml version="1.0" encoding="UTF-8"?>
+                    <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+                      <w:body>
+                        <w:p><w:r><w:t>Priya Nair - Staff Platform Engineer</w:t></w:r></w:p>
+                        <w:p><w:r><w:t>10 years Java Kafka Kubernetes</w:t></w:r></w:p>
+                      </w:body>
+                    </w:document>
+                    """;
+            zos.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        String extracted = resumeParserService.extractTextFromBytes(baos.toByteArray(), "priya.docx");
+        assertTrue(extracted.contains("Priya Nair"));
+        assertTrue(extracted.contains("Kafka Kubernetes"));
+
+        java.nio.file.Path tmpDocx = java.nio.file.Files.createTempFile("resume-", ".docx");
+        try {
+            java.nio.file.Files.write(tmpDocx, baos.toByteArray());
+            assertTrue(resumeParserService.extractTextFromFile(tmpDocx.toFile()).contains("Staff Platform Engineer"));
+        } finally {
+            java.nio.file.Files.deleteIfExists(tmpDocx);
+        }
+    }
+
+    @Test
+    @DisplayName("Should handle empty bytes and non-PDF fallback cleanly")
+    void testExtractTextEdgeCases() {
+        assertEquals("", resumeParserService.extractTextFromBytes(new byte[0], "empty.pdf"));
+        assertEquals("", resumeParserService.extractTextFromBytes(null, "null.pdf"));
+        assertEquals("Plain text CV", resumeParserService.extractTextFromBytes("Plain text CV".getBytes(), "cv.md"));
+        assertDoesNotThrow(() -> resumeParserService.extractTextFromBytes("bad zip".getBytes(), "broken.docx"));
+    }
 }

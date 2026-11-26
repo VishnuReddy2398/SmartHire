@@ -68,6 +68,10 @@ public class RecruiterAgent {
     }
 
     public ChatResponse handleChat(ChatRequest request) {
+        return handleChat(request, null);
+    }
+
+    public ChatResponse handleChat(ChatRequest request, String bearerAuthorization) {
         String safeQuery = sanitizeForPrompt(request.query(), 1000);
         log.info("Recruiter agent processing query length={}", safeQuery.length());
 
@@ -77,7 +81,7 @@ public class RecruiterAgent {
         String lowerQuery = safeQuery.toLowerCase();
         if (lowerQuery.contains("find") || lowerQuery.contains("search") || lowerQuery.contains("show") || lowerQuery.contains("candidate")) {
             toolsInvoked.add("tool:searchCandidatesInElasticsearch(query='" + safeQuery + "')");
-            citations.addAll(querySearchService(safeQuery));
+            citations.addAll(querySearchService(safeQuery, bearerAuthorization));
         }
 
         if (lowerQuery.contains("shortlist") || lowerQuery.contains("select")) {
@@ -116,15 +120,18 @@ public class RecruiterAgent {
         return new ChatResponse(request.conversationId(), replyText, toolsInvoked, citations);
     }
 
-    private List<ChatResponse.CandidateCitation> querySearchService(String query) {
+    private List<ChatResponse.CandidateCitation> querySearchService(String query, String bearerAuthorization) {
         List<ChatResponse.CandidateCitation> results = new ArrayList<>();
         try {
             String encoded = URLEncoder.encode(query, StandardCharsets.UTF_8);
-            String body = restClient.get()
+            RestClient.RequestHeadersSpec<?> reqSpec = restClient.get()
                     .uri(searchServiceUrl + "/api/search/candidates?q=" + encoded + "&size=5")
-                    .header("X-User-Role", "RECRUITER")
-                    .retrieve()
-                    .body(String.class);
+                    .header("X-User-Role", "RECRUITER");
+            // Propagate verified caller JWT to search-service when available instead of relying on unauthenticated internal calls.
+            if (bearerAuthorization != null && !bearerAuthorization.isBlank()) {
+                reqSpec = reqSpec.header("Authorization", bearerAuthorization);
+            }
+            String body = reqSpec.retrieve().body(String.class);
 
             if (body != null && !body.isBlank()) {
                 JsonNode root = objectMapper.readTree(body);

@@ -22,10 +22,10 @@ import { AuthService } from '../../../core/services/auth.service';
         <!-- RESUME UPLOAD ZONE -->
         <div class="upload-zone" [class.dragging]="isDragging" (dragover)="onDragOver($event)" (dragleave)="onDragLeave($event)" (drop)="onDrop($event)">
           <div class="upload-icon">📄</div>
-          <h3>Drag &amp; Drop Resume PDF or browse</h3>
-          <p class="upload-sub">Supports PDF, DOCX up to 10MB. Text is parsed via Apache Tika and analyzed via Spring AI.</p>
-          <input type="file" #fileInput (change)="onFileSelected($event)" accept=".pdf,.docx" style="display: none;" />
-          <button type="button" class="btn-browse" (click)="fileInput.click()">Choose PDF File</button>
+          <h3>Drag &amp; Drop Resume PDF, DOCX, or DOC or browse</h3>
+          <p class="upload-sub">Supports PDF, DOCX, and DOC up to 10MB. Text is parsed and analyzed via Spring AI.</p>
+          <input type="file" #fileInput (change)="onFileSelected($event)" accept=".pdf,.docx,.doc" style="display: none;" />
+          <button type="button" class="btn-browse" (click)="fileInput.click()">Choose Resume File</button>
 
           @if (uploading) {
             <div class="upload-status">⏳ Uploading and queuing async AI extraction via Kafka...</div>
@@ -33,7 +33,17 @@ import { AuthService } from '../../../core/services/auth.service';
           @if (uploadSuccess) {
             <div class="upload-success">✅ {{ uploadSuccess }}</div>
           }
+          @if (uploadError) {
+            <div class="upload-error">⚠️ {{ uploadError }}</div>
+          }
         </div>
+
+        @if (saveSuccess) {
+          <div class="upload-success" style="margin-bottom: 16px;">✅ {{ saveSuccess }}</div>
+        }
+        @if (saveError) {
+          <div class="upload-error" style="margin-bottom: 16px;">⚠️ {{ saveError }}</div>
+        }
 
         <!-- PROFILE FORM -->
         <form (ngSubmit)="saveProfile()">
@@ -130,6 +140,7 @@ import { AuthService } from '../../../core/services/auth.service';
     }
     .upload-status { margin-top: 12px; font-size: 13px; color: #2563eb; }
     .upload-success { margin-top: 12px; font-size: 13px; color: #16a34a; font-weight: 500; }
+    .upload-error { margin-top: 12px; font-size: 13px; color: #dc2626; font-weight: 500; }
     .form-group { margin-bottom: 18px; flex: 1; }
     .form-row { display: flex; gap: 16px; }
     label { display: block; font-size: 13px; font-weight: 500; color: #334155; margin-bottom: 5px; }
@@ -232,8 +243,7 @@ export class CandidateProfileComponent implements OnInit {
       },
       error: (err) => {
         this.uploading = false;
-        this.uploadError = err?.error?.error || err?.error?.message || 'Resume upload failed. Please save your profile first and ensure the file is PDF/DOCX under 10MB.';
-        alert(this.uploadError);
+        this.uploadError = err?.error?.error || err?.error?.message || 'Resume upload failed. Please save your profile first and ensure the file is PDF/DOCX/DOC under 10MB.';
       }
     });
   }
@@ -257,12 +267,10 @@ export class CandidateProfileComponent implements OnInit {
       next: () => {
         this.saving = false;
         this.saveSuccess = 'Candidate profile saved successfully!';
-        alert(this.saveSuccess);
       },
       error: (err) => {
         this.saving = false;
         this.saveError = err?.error?.message || 'Failed to save candidate profile.';
-        alert(this.saveError);
       }
     });
   }

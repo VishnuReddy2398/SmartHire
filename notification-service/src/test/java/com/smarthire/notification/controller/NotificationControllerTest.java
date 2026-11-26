@@ -109,7 +109,8 @@ class NotificationControllerTest {
         UUID userId = UUID.randomUUID();
         UUID notificationId = UUID.randomUUID();
 
-        doThrow(new IllegalArgumentException("Notification not found")).when(notificationService).markAsRead(notificationId, userId);
+        doThrow(new com.smarthire.notification.exception.ResourceNotFoundException("Notification not found"))
+                .when(notificationService).markAsRead(notificationId, userId);
 
         mockMvc.perform(put("/api/notifications/" + notificationId + "/read")
                         .header("X-User-Id", userId.toString()))

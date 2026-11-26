@@ -73,7 +73,7 @@ class ApplicationControllerTest {
                 Instant.now(), Instant.now()
         );
 
-        when(sagaService.applyForJob(any(), eq(candidateId))).thenReturn(resp);
+        when(sagaService.applyForJob(any(), eq(candidateId), any())).thenReturn(resp);
 
         mockMvc.perform(post("/api/applications/apply")
                         .header("X-User-Id", candidateId.toString())

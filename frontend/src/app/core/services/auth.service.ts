@@ -26,6 +26,18 @@ export class AuthService {
     );
   }
 
+  register(payload: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    role: string;
+  }): Observable<AuthResponse> {
+    return this.http.post<AuthResponse>(`${this.apiUrl}/register`, payload).pipe(
+      tap(res => this.persistSession(res))
+    );
+  }
+
   refreshToken(): Observable<AuthResponse> {
     const refreshToken = localStorage.getItem('refresh_token');
     return this.http.post<AuthResponse>(`${this.apiUrl}/refresh`, { refreshToken }).pipe(
@@ -55,16 +67,17 @@ export class AuthService {
     }
     try {
       const parts = token.split('.');
+      // Fail closed on corrupted or non-JWT tokens instead of allowing route guard bypass.
       if (parts.length !== 3) {
-        return true;
+        return false;
       }
       const payload = JSON.parse(atob(parts[1].replace(/-/g, '+').replace(/_/g, '/')));
-      if (payload.exp && Date.now() >= payload.exp * 1000) {
+      if (!payload.exp || Date.now() >= payload.exp * 1000) {
         return false;
       }
       return true;
     } catch {
-      return true;
+      return false;
     }
   }
 

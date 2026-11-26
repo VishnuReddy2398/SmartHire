@@ -7,14 +7,17 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -37,6 +40,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class CandidateController {
 
+    private static final Set<String> RECRUITER_ROLES = Set.of("RECRUITER", "COMPANY", "ADMIN");
     private final CandidateService candidateService;
 
     @Value("${smarthire.storage.upload-dir:${java.io.tmpdir}/smarthire-uploads}")
@@ -45,31 +49,45 @@ public class CandidateController {
     @PostMapping("/profile")
     public ResponseEntity<CandidateProfileResponse> saveProfile(
             @Valid @RequestBody CandidateProfileRequest request,
-            @RequestHeader("X-User-Id") String userId,
+            @RequestHeader(value = "X-User-Id", required = false) String userId,
             @RequestHeader(value = "X-User-Email", required = false) String email) {
-        UUID uid = UUID.fromString(userId);
-        String userEmail = email != null ? email : "candidate@smarthire.internal";
+        UUID uid = resolveUserId(userId);
+        String resolvedEmail = resolveEmail(email);
+        String userEmail = resolvedEmail != null ? resolvedEmail : "candidate@smarthire.internal";
         return ResponseEntity.ok(candidateService.createOrUpdateProfile(request, uid, userEmail));
     }
 
     @GetMapping("/profile")
     public ResponseEntity<CandidateProfileResponse> getMyProfile(
-            @RequestHeader("X-User-Id") String userId) {
-        return ResponseEntity.ok(candidateService.getProfileByUserId(UUID.fromString(userId)));
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
+        return ResponseEntity.ok(candidateService.getProfileByUserId(resolveUserId(userId)));
+    }
+
+    @GetMapping("/by-user/{userId}")
+    public ResponseEntity<CandidateProfileResponse> getProfileByUserId(
+            @PathVariable UUID userId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
+            @RequestHeader(value = "X-User-Role", required = false) String role) {
+        UUID actorId = resolveUserId(requesterId);
+        String actorRole = resolveRole(role);
+        if (!userId.equals(actorId) && (actorRole == null || !RECRUITER_ROLES.contains(actorRole.trim().toUpperCase()))) {
+            throw new SecurityException("Unauthorized to access candidate profile by userId");
+        }
+        return ResponseEntity.ok(candidateService.getProfileByUserId(userId));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<CandidateProfileResponse> getProfileById(
             @PathVariable UUID id,
-            @RequestHeader("X-User-Id") String requesterId,
+            @RequestHeader(value = "X-User-Id", required = false) String requesterId,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        return ResponseEntity.ok(candidateService.getProfileById(id, UUID.fromString(requesterId), role));
+        return ResponseEntity.ok(candidateService.getProfileById(id, resolveUserId(requesterId), resolveRole(role)));
     }
 
     @PostMapping("/resume/upload")
     public ResponseEntity<Map<String, String>> uploadResume(
             @RequestParam("file") MultipartFile file,
-            @RequestHeader("X-User-Id") String userId) {
+            @RequestHeader(value = "X-User-Id", required = false) String userId) {
         if (file.isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("error", "File is empty"));
         }
@@ -99,9 +117,10 @@ public class CandidateController {
             return ResponseEntity.badRequest().body(Map.of("error", "File content does not match declared document signature"));
         }
 
-        UUID uid = UUID.fromString(userId);
+        UUID uid = resolveUserId(userId);
         String storedFilename = UUID.randomUUID() + "_" + sanitizedFilename;
-        String fileKey;
+        // Persist opaque relative key (resumes/{uid}/{filename}) so responses never disclose internal host OS paths.
+        String fileKey = Paths.get("resumes", uid.toString(), storedFilename).toString();
         Path destination = null;
         try {
             String baseRoot = (uploadDir != null && !uploadDir.isBlank())
@@ -115,7 +134,6 @@ public class CandidateController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Invalid file path"));
             }
             Files.write(destination, fileBytes);
-            fileKey = destination.toAbsolutePath().toString();
         } catch (Exception e) {
             throw new IllegalStateException("Failed to persist uploaded resume file", e);
         }
@@ -139,6 +157,33 @@ public class CandidateController {
                 "fileKey", fileKey,
                 "status", "PROCESSING"
         ));
+    }
+
+    private UUID resolveUserId(String headerUserId) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return UUID.fromString(jwtAuth.getToken().getSubject());
+        }
+        if (headerUserId == null || headerUserId.isBlank()) {
+            throw new SecurityException("Missing authenticated user identity");
+        }
+        return UUID.fromString(headerUserId);
+    }
+
+    private String resolveRole(String headerRole) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("role");
+        }
+        return headerRole;
+    }
+
+    private String resolveEmail(String headerEmail) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("email");
+        }
+        return headerEmail;
     }
 
     private boolean hasValidDocumentSignature(byte[] bytes, String lowerName) {

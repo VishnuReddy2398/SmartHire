@@ -8,8 +8,10 @@ import com.smarthire.pipeline.entity.*;
 import com.smarthire.pipeline.repository.ApplicationEventRepository;
 import com.smarthire.pipeline.repository.ApplicationRepository;
 import com.smarthire.pipeline.repository.InboxEventRepository;
+import com.smarthire.pipeline.repository.OutboxEventRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -56,6 +58,9 @@ public class PipelineSagaService {
     private final KafkaTemplate<String, String> kafkaTemplate;
     private final ObjectMapper objectMapper;
 
+    @Autowired(required = false)
+    private OutboxEventRepository outboxEventRepository;
+
     // Strict State Machine transitions to prevent unauthorized stage jumps
     private static final Map<ApplicationStatus, java.util.Set<ApplicationStatus>> ALLOWED_TRANSITIONS = Map.of(
             ApplicationStatus.APPLIED, java.util.Set.of(ApplicationStatus.SCREENING, ApplicationStatus.SHORTLISTED, ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN),
@@ -84,6 +89,11 @@ public class PipelineSagaService {
 
     @Transactional
     public ApplicationResponse applyForJob(ApplyRequest req, UUID candidateId) {
+        return applyForJob(req, candidateId, null);
+    }
+
+    @Transactional
+    public ApplicationResponse applyForJob(ApplyRequest req, UUID candidateId, String candidateEmail) {
         if (applicationRepository.existsByJobIdAndCandidateId(req.jobId(), candidateId)) {
             throw new IllegalArgumentException("You have already applied for this position");
         }
@@ -92,20 +102,25 @@ public class PipelineSagaService {
                 .jobId(req.jobId())
                 .candidateId(candidateId)
                 .companyId(req.companyId())
+                .candidateEmail(candidateEmail)
                 .status(ApplicationStatus.APPLIED)
                 .build();
 
         application = applicationRepository.save(application);
         recordHistory(application.getId(), null, ApplicationStatus.APPLIED, "CANDIDATE", "Application submitted");
 
-        // Emit Kafka event to trigger AI matching
-        publishEvent(applicationCreatedTopic, application.getId(), Map.of(
-                "applicationId", application.getId().toString(),
-                "jobId", application.getJobId().toString(),
-                "candidateId", application.getCandidateId().toString(),
-                "companyId", application.getCompanyId().toString(),
-                "status", application.getStatus().name()
-        ));
+        java.util.Map<String, Object> createdPayload = new java.util.HashMap<>();
+        createdPayload.put("applicationId", application.getId().toString());
+        createdPayload.put("jobId", application.getJobId().toString());
+        createdPayload.put("candidateId", application.getCandidateId().toString());
+        createdPayload.put("companyId", application.getCompanyId().toString());
+        createdPayload.put("status", application.getStatus().name());
+        if (candidateEmail != null && !candidateEmail.isBlank()) {
+            createdPayload.put("candidateEmail", candidateEmail);
+        }
+
+        // Persist in outbox and emit Kafka event so AI fit evaluation runs reliably without dual-write data loss.
+        publishEvent(applicationCreatedTopic, application.getId(), createdPayload);
 
         log.info("Candidate {} applied for job {}: applicationId={}", candidateId, req.jobId(), application.getId());
         return mapToResponse(application);
@@ -149,25 +164,34 @@ public class PipelineSagaService {
         application = applicationRepository.save(application);
         recordHistory(applicationId, currentStatus, targetStatus, actorRole, reason);
 
-        // Notify downstream systems (Kafka)
+        // Notify downstream systems (Kafka) including candidateEmail when present so email alerts trigger reliably.
         if (targetStatus == ApplicationStatus.SHORTLISTED) {
-            publishEvent(applicationShortlistedTopic, applicationId, Map.of(
-                    "applicationId", applicationId.toString(),
-                    "jobId", application.getJobId().toString(),
-                    "candidateId", application.getCandidateId().toString()
-            ));
+            java.util.Map<String, Object> payload = new java.util.HashMap<>();
+            payload.put("applicationId", applicationId.toString());
+            payload.put("jobId", application.getJobId().toString());
+            payload.put("candidateId", application.getCandidateId().toString());
+            if (application.getCandidateEmail() != null && !application.getCandidateEmail().isBlank()) {
+                payload.put("candidateEmail", application.getCandidateEmail());
+            }
+            publishEvent(applicationShortlistedTopic, applicationId, payload);
         } else if (targetStatus == ApplicationStatus.REJECTED) {
-            publishEvent(applicationRejectedTopic, applicationId, Map.of(
-                    "applicationId", applicationId.toString(),
-                    "candidateId", application.getCandidateId() != null ? application.getCandidateId().toString() : "",
-                    "reason", reason != null ? reason : "Not selected"
-            ));
+            java.util.Map<String, Object> payload = new java.util.HashMap<>();
+            payload.put("applicationId", applicationId.toString());
+            payload.put("candidateId", application.getCandidateId() != null ? application.getCandidateId().toString() : "");
+            payload.put("reason", reason != null ? reason : "Not selected");
+            if (application.getCandidateEmail() != null && !application.getCandidateEmail().isBlank()) {
+                payload.put("candidateEmail", application.getCandidateEmail());
+            }
+            publishEvent(applicationRejectedTopic, applicationId, payload);
         } else if (targetStatus == ApplicationStatus.OFFER_ACCEPTED) {
-            publishEvent(applicationHiredTopic, applicationId, Map.of(
-                    "applicationId", applicationId.toString(),
-                    "jobId", application.getJobId().toString(),
-                    "candidateId", application.getCandidateId().toString()
-            ));
+            java.util.Map<String, Object> payload = new java.util.HashMap<>();
+            payload.put("applicationId", applicationId.toString());
+            payload.put("jobId", application.getJobId().toString());
+            payload.put("candidateId", application.getCandidateId().toString());
+            if (application.getCandidateEmail() != null && !application.getCandidateEmail().isBlank()) {
+                payload.put("candidateEmail", application.getCandidateEmail());
+            }
+            publishEvent(applicationHiredTopic, applicationId, payload);
         }
 
         return mapToResponse(application);
@@ -250,15 +274,19 @@ public class PipelineSagaService {
     private void publishEvent(String topic, UUID key, Object payload) {
         try {
             String json = objectMapper.writeValueAsString(payload);
-            // Attach non-blocking completion callback so broker write failures are surfaced in metrics/logs without stalling HTTP threads.
-            var future = kafkaTemplate.send(topic, key.toString(), json);
-            if (future != null) {
-                future.whenComplete((res, ex) -> {
-                    if (ex != null) {
-                        log.error("Async Kafka send failed for topic={}, key={}: {}", topic, key, ex.getMessage());
-                    }
-                });
+            if (outboxEventRepository != null) {
+                // Persist in the caller's transaction so PipelineOutboxPublisher relays only committed events (zero ghost/cross-thread session issues).
+                outboxEventRepository.save(OutboxEvent.builder()
+                        .aggregateId(key)
+                        .aggregateType("Application")
+                        .eventType(topic)
+                        .topic(topic)
+                        .payload(json)
+                        .published(false)
+                        .build());
+                return;
             }
+            kafkaTemplate.send(topic, key.toString(), json);
         } catch (Exception e) {
             log.error("Failed to publish Kafka event to {}: {}", topic, e.getMessage());
         }

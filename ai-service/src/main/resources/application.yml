@@ -15,11 +15,10 @@ server:
 spring:
   application:
     name: ai-service
-  data:
-    redis:
-      host: ${REDIS_HOST:localhost}
-      port: ${REDIS_PORT:6379}
-      password: ${REDIS_PASSWORD:}
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     listener:
@@ -45,16 +44,14 @@ spring:
         options:
           model: ${AI_MODEL:meta-llama/llama-3.1-8b-instruct:free}
           temperature: 0.2
-    qdrant:
-      host: ${QDRANT_HOST:localhost}
-      port: ${QDRANT_PORT:6334}
-      collection-name: smarthire_resumes
 
 smarthire:
   storage:
     upload-dir: ${RESUME_STORAGE_DIR:/var/smarthire/uploads}
   services:
     search-url: ${SEARCH_SERVICE_URL:http://${SEARCH_SERVICE_HOST:localhost}:8086}
+    job-url: ${JOB_SERVICE_URL:http://${JOB_SERVICE_HOST:localhost}:8082}
+    candidate-url: ${CANDIDATE_SERVICE_URL:http://${CANDIDATE_SERVICE_HOST:localhost}:8083}
 
 jwt:
   secret: ${JWT_SECRET:404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}

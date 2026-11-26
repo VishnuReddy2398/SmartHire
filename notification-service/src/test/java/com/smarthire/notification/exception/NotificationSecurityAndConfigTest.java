@@ -18,10 +18,13 @@ import static org.mockito.Mockito.mock;
 class NotificationSecurityAndConfigTest {
 
     @Test
-    @DisplayName("GlobalExceptionHandler should map unexpected exceptions to 500")
+    @DisplayName("GlobalExceptionHandler should map 400, 403, 404, and 500 cleanly")
     void testExceptionHandlers() {
         GlobalExceptionHandler handler = new GlobalExceptionHandler();
         MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/notifications/send-email");
+        assertEquals(404, handler.handleNotFound(new ResourceNotFoundException("Not found"), req).getStatusCode().value());
+        assertEquals(400, handler.handleIllegalArgument(new IllegalArgumentException("Bad args"), req).getStatusCode().value());
+        assertEquals(403, handler.handleSecurity(new SecurityException("Forbidden"), req).getStatusCode().value());
         assertEquals(500, handler.handleGeneral(new RuntimeException("SMTP down"), req).getStatusCode().value());
     }
 
@@ -29,6 +32,7 @@ class NotificationSecurityAndConfigTest {
     @DisplayName("SecurityConfig & RabbitMQConfig should initialize exchanges, DLX, queues, and JwtDecoder")
     void testConfigs() {
         SecurityConfig securityConfig = new SecurityConfig();
+        assertThrows(IllegalArgumentException.class, () -> securityConfig.jwtDecoder("weak"));
         assertNotNull(securityConfig.jwtDecoder("404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970"));
         Jwt jwt = new Jwt("tok", Instant.now(), Instant.now().plusSeconds(60),
                 Map.of("alg", "HS256"), Map.of("sub", "u1", "role", "RECRUITER"));

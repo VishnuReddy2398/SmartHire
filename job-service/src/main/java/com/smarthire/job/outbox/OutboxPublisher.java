@@ -55,8 +55,9 @@ public class OutboxPublisher {
                 outboxEventRepository.save(event);
                 log.debug("Outbox event published to {}: id={}", event.getTopic(), event.getId());
             } catch (Exception e) {
-                // Leave published=false so failed rows retry next tick without blocking healthy events in the same batch.
+                // Fail fast on broker outages to release PostgreSQL locks and Hikari connections immediately rather than timing out 100x.
                 log.error("Failed to publish outbox event id={}: {}", event.getId(), e.getMessage());
+                break;
             }
         }
     }

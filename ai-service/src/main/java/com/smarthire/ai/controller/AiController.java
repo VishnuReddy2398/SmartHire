@@ -7,6 +7,9 @@ import com.smarthire.ai.service.MatchingService;
 import com.smarthire.ai.service.ResumeParserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -41,7 +44,7 @@ public class AiController {
             @RequestParam String title,
             @RequestBody String description,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        requireRecruiterRole(role);
+        requireRecruiterRole(resolveRole(role));
         if (title == null || title.isBlank() || title.length() > 200) {
             throw new IllegalArgumentException("Invalid job title");
         }
@@ -60,7 +63,7 @@ public class AiController {
             @RequestParam String jobDescription,
             @RequestParam List<String> requiredSkills,
             @RequestHeader(value = "X-User-Role", required = false) String role) {
-        requireRecruiterRole(role);
+        requireRecruiterRole(resolveRole(role));
         // Bound prompt fields and skill arrays so abusive payloads cannot trigger LLM token exhaustion or cost spikes.
         if (candidateExpYears < 0 || candidateExpYears > 70) {
             throw new IllegalArgumentException("Experience years must be between 0 and 70");
@@ -83,12 +86,25 @@ public class AiController {
     @PostMapping("/chat")
     public ResponseEntity<ChatResponse> chatWithRecruiterAgent(
             @RequestBody ChatRequest request,
-            @RequestHeader(value = "X-User-Role", required = false) String role) {
-        requireRecruiterRole(role);
+            @RequestHeader(value = "X-User-Role", required = false) String role,
+            @RequestHeader(value = "Authorization", required = false) String authorization) {
+        requireRecruiterRole(resolveRole(role));
         if (request == null || request.query() == null || request.query().isBlank() || request.query().length() > 1000) {
             throw new IllegalArgumentException("Chat query must be between 1 and 1000 characters");
         }
+        // Forward caller Bearer JWT when calling search-service so east-west RAG queries stay cleanly authenticated.
+        if (authorization != null && !authorization.isBlank()) {
+            return ResponseEntity.ok(recruiterAgent.handleChat(request, authorization));
+        }
         return ResponseEntity.ok(recruiterAgent.handleChat(request));
+    }
+
+    private String resolveRole(String headerRole) {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof JwtAuthenticationToken jwtAuth) {
+            return jwtAuth.getToken().getClaimAsString("role");
+        }
+        return headerRole;
     }
 
     private void requireRecruiterRole(String role) {

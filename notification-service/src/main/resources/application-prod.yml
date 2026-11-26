@@ -1,0 +1,9 @@
+# Production fail-fast overrides: refuse startup if critical secrets are missing.
+jwt:
+  secret: ${JWT_SECRET}
+
+spring:
+  datasource:
+    password: ${POSTGRES_PASSWORD}
+  rabbitmq:
+    password: ${RABBITMQ_PASSWORD}
