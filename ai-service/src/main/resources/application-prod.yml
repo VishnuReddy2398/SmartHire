@@ -1,8 +1,7 @@
-# Production fail-fast overrides: refuse startup if critical secrets are missing.
+# Production fail-fast overrides: refuse startup if JWT secret or at least one AI provider is missing.
 jwt:
   secret: ${JWT_SECRET}
 
-spring:
+smarthire:
   ai:
-    openai:
-      api-key: ${OPENROUTER_API_KEY}
+    require-provider: true

@@ -98,11 +98,34 @@ spec:
                   key: MAIL_PASSWORD
             {{- end }}
             {{- if eq $service.name "ai-service" }}
+            - name: AI_PROVIDER
+              value: {{ $.Values.config.aiProvider | quote }}
+            - name: AI_MODEL
+              value: {{ $.Values.config.aiModel | quote }}
+            - name: LOCAL_LLM_BASE_URL
+              value: {{ $.Values.config.localLlmBaseUrl | quote }}
+            - name: OLLAMA_MODEL
+              value: {{ $.Values.config.ollamaModel | quote }}
+            - name: OPENAI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: OPENAI_API_KEY
+            - name: GEMINI_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: GEMINI_API_KEY
             - name: OPENROUTER_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: smarthire-secrets
                   key: OPENROUTER_API_KEY
+            - name: LOCAL_LLM_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: smarthire-secrets
+                  key: LOCAL_LLM_API_KEY
             {{- end }}
           {{- end }}
           {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}

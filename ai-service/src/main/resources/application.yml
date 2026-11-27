@@ -38,7 +38,7 @@ spring:
 
   ai:
     openai:
-      base-url: ${AI_OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+      base-url: ${AI_OPENROUTER_BASE_URL:https://openrouter.ai/api}
       api-key: ${OPENROUTER_API_KEY:free-tier-key}
       chat:
         options:
@@ -46,6 +46,27 @@ spring:
           temperature: 0.2
 
 smarthire:
+  ai:
+    provider: ${AI_PROVIDER:auto}
+    model: ${AI_MODEL:}
+    temperature: ${AI_TEMPERATURE:0.2}
+    require-provider: false
+    openai:
+      base-url: ${OPENAI_BASE_URL:https://api.openai.com}
+      api-key: ${OPENAI_API_KEY:}
+      default-model: gpt-4o-mini
+    gemini:
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta/openai}
+      api-key: ${GEMINI_API_KEY:}
+      default-model: gemini-2.0-flash
+    openrouter:
+      base-url: ${AI_OPENROUTER_BASE_URL:https://openrouter.ai/api}
+      api-key: ${OPENROUTER_API_KEY:}
+      default-model: meta-llama/llama-3.1-8b-instruct:free
+    local:
+      base-url: ${LOCAL_LLM_BASE_URL:${OLLAMA_BASE_URL:}}
+      api-key: ${LOCAL_LLM_API_KEY:}
+      default-model: ${OLLAMA_MODEL:llama3.2}
   storage:
     upload-dir: ${RESUME_STORAGE_DIR:/var/smarthire/uploads}
   services:

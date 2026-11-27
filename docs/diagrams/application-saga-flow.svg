@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="666" viewBox="0 0 1160 666">
+    
+  <defs>
+    <style>
+      .title { font: 800 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .sub { font: 400 12.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #475569; }
+      .sec { font: 800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #334155; letter-spacing: 0.8px; }
+      .h { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .p { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #334155; }
+      .pill { font: 700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1e293b; }
+      .arrowlbl { font: 700 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1d4ed8; }
+      .stepnum { font: 800 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #ffffff; }
+    </style>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb" />
+    </marker>
+    <marker id="arrowGray" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b" />
+    </marker>
+  </defs>
+
+    <rect x="0" y="0" width="1160" height="666" rx="14" fill="#f8fafc" />
+    <rect x="14" y="14" width="1132" height="638" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+    <text x="36" y="48" class="title">Feature Flow D — Application Saga, AI Scoring &amp; Notification Delivery</text>
+    <text x="36" y="68" class="sub">Transactional Outbox + Inbox Idempotency + RabbitMQ Competing Consumers with DLQ Isolation</text>
+
+    
+        <rect x="34" y="88" width="1092" height="58" rx="9" fill="#f8faff" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="88" width="6" height="58" rx="3" fill="#2563eb" />
+        <circle cx="62" cy="117" r="14" fill="#0f172a" />
+        <text x="62" y="121" text-anchor="middle" class="stepnum">1</text>
+        <text x="90" y="114" class="h">Candidate UI  --&gt;  pipeline-service (:8084)</text>
+        <text x="90" y="132" class="p">Requires CANDIDATE role. Saves Application (APPLIED + candidateEmail) &amp; OutboxEvent atomically.</text>
+        <rect x="860" y="103" width="248" height="28" rx="7" fill="#dbeafe" />
+        <text x="984" y="121" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#1e40af">POST /api/applications/apply</text>
+        <line x1="62" y1="131" x2="62" y2="177" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="162" width="1092" height="58" rx="9" fill="#fff8fb" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="162" width="6" height="58" rx="3" fill="#db2777" />
+        <circle cx="62" cy="191" r="14" fill="#0f172a" />
+        <text x="62" y="195" text-anchor="middle" class="stepnum">2</text>
+        <text x="90" y="188" class="h">PipelineOutboxPublisher  --&gt;  Kafka</text>
+        <text x="90" y="206" class="p">Polls outbox_events every 1000ms (batch 100), relays event, triggers initial In-App/Email notice.</text>
+        <rect x="860" y="177" width="248" height="28" rx="7" fill="#fce7f3" />
+        <text x="984" y="195" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#9d174d">Kafka: application.created</text>
+        <line x1="62" y1="205" x2="62" y2="251" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="236" width="1092" height="58" rx="9" fill="#f8faff" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="236" width="6" height="58" rx="3" fill="#2563eb" />
+        <circle cx="62" cy="265" r="14" fill="#0f172a" />
+        <text x="62" y="269" text-anchor="middle" class="stepnum">3</text>
+        <text x="90" y="262" class="h">ai-service  --&gt;  job-service + candidate-service</text>
+        <text x="90" y="280" class="p">Hydrates real Job requiredSkills and Candidate profile skills/experience from downstream APIs.</text>
+        <rect x="860" y="251" width="248" height="28" rx="7" fill="#dbeafe" />
+        <text x="984" y="269" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#1e40af">Bounded RestClient (2s / 3s)</text>
+        <line x1="62" y1="279" x2="62" y2="325" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="310" width="1092" height="58" rx="9" fill="#faf8ff" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="310" width="6" height="58" rx="3" fill="#7c3aed" />
+        <circle cx="62" cy="339" r="14" fill="#0f172a" />
+        <text x="62" y="343" text-anchor="middle" class="stepnum">4</text>
+        <text x="90" y="336" class="h">ai-service (MatchingService)  --&gt;  Kafka</text>
+        <text x="90" y="354" class="p">Computes AI fit score (0-100) and reasoning, then emits ai.match.completed event.</text>
+        <rect x="860" y="325" width="248" height="28" rx="7" fill="#ede9fe" />
+        <text x="984" y="343" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#5b21b6">Kafka: ai.match.completed</text>
+        <line x1="62" y1="353" x2="62" y2="399" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="384" width="1092" height="58" rx="9" fill="#f4fbf8" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="384" width="6" height="58" rx="3" fill="#10b981" />
+        <circle cx="62" cy="413" r="14" fill="#0f172a" />
+        <text x="62" y="417" text-anchor="middle" class="stepnum">5</text>
+        <text x="90" y="410" class="h">pipeline-service (PipelineSagaService)</text>
+        <text x="90" y="428" class="p">Deduplicates via inbox_events; auto-shortlists if score &gt;= 75 or rejects if score &lt; 25.</text>
+        <rect x="860" y="399" width="248" height="28" rx="7" fill="#d1fae5" />
+        <text x="984" y="417" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#065f46">Inbox Dedup + Outbox Relay</text>
+        <line x1="62" y1="427" x2="62" y2="473" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="458" width="1092" height="58" rx="9" fill="#fff8fb" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="458" width="6" height="58" rx="3" fill="#db2777" />
+        <circle cx="62" cy="487" r="14" fill="#0f172a" />
+        <text x="62" y="491" text-anchor="middle" class="stepnum">6</text>
+        <text x="90" y="484" class="h">PipelineOutboxPublisher  --&gt;  notification-service</text>
+        <text x="90" y="502" class="p">Persists IN_APP Notification in smarthire_notification and pushes email task to RabbitMQ.</text>
+        <rect x="860" y="473" width="248" height="28" rx="7" fill="#fce7f3" />
+        <text x="984" y="491" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#9d174d">Kafka: shortlisted / rejected</text>
+        <line x1="62" y1="501" x2="62" y2="547" stroke="#64748b" stroke-width="1.5" marker-end="url(#arrowGray)" />
+      
+        <rect x="34" y="532" width="1092" height="58" rx="9" fill="#faf8ff" stroke="#e2e8f0" stroke-width="1.2" />
+        <rect x="34" y="532" width="6" height="58" rx="3" fill="#7c3aed" />
+        <circle cx="62" cy="561" r="14" fill="#0f172a" />
+        <text x="62" y="565" text-anchor="middle" class="stepnum">7</text>
+        <text x="90" y="558" class="h">EmailNotificationConsumer  --&gt;  SMTP Server</text>
+        <text x="90" y="576" class="p">Sends email with 5s SMTP timeouts; failures route to notification.dlq via notification.dlx.</text>
+        <rect x="860" y="547" width="248" height="28" rx="7" fill="#ede9fe" />
+        <text x="984" y="565" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif" font-size="11" font-weight="700" fill="#5b21b6">RabbitMQ email.queue -&gt; SMTP</text>
+        
+      
+
+    <rect x="34" y="614" width="1092" height="28" rx="6" fill="#f1f5f9" />
+    <text x="48" y="632" class="p">Reliability Guarantee: Zero distributed 2PC locks. Replay-safe via PostgreSQL Outbox + Inbox unique messageId and RabbitMQ Dead Letter Queue.</text>
+  </svg>
