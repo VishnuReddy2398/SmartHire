@@ -107,3 +107,7 @@ management:
     health:
       probes:
         enabled: true
+  health:
+    mail:
+      # Mail delivery runs asynchronously via RabbitMQ + DLQ; never fail pod health checks if external SMTP is down.
+      enabled: false

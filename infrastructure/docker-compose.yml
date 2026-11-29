@@ -118,39 +118,11 @@ services:
       start_period: 10s
 
   # ──────────────────────────────────────────────────────────────────────────
-  # Zookeeper (required by Kafka 3.7 KRaft is optional; using Zookeeper mode)
-  # ──────────────────────────────────────────────────────────────────────────
-  zookeeper:
-    image: bitnami/zookeeper:3.9
-    container_name: smarthire-zookeeper
-    restart: unless-stopped
-    networks:
-      - smarthire-net
-    ports:
-      - "${ZOOKEEPER_PORT:-2181}:2181"
-    environment:
-      ALLOW_ANONYMOUS_LOGIN: "yes"
-      ZOO_MAX_CLIENT_CNXNS: 100
-      ZOO_TICK_TIME: 2000
-      ZOO_INIT_LIMIT: 10
-      ZOO_SYNC_LIMIT: 5
-    volumes:
-      - zookeeper_data:/bitnami/zookeeper/data
-      - zookeeper_log:/bitnami/zookeeper/datalog
-    healthcheck:
-      test: ["CMD-SHELL", "echo ruok | nc localhost 2181 | grep imok"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-
-  # ──────────────────────────────────────────────────────────────────────────
-  # Apache Kafka 3.7 (Bitnami)
-  # Topics pre-created via KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE=false
-  # and a separate kafka-init service
+  # Apache Kafka 3.7.1 (Official Apache KRaft single-node — no Zookeeper needed)
+  # Topics pre-created via KAFKA_AUTO_CREATE_TOPICS_ENABLE=false and kafka-init
   # ──────────────────────────────────────────────────────────────────────────
   kafka:
-    image: bitnami/kafka:3.7
+    image: apache/kafka:3.7.1
     container_name: smarthire-kafka
     restart: unless-stopped
     networks:
@@ -158,56 +130,39 @@ services:
     ports:
       - "${KAFKA_PORT:-9092}:9092"
       - "29092:29092"
-      - "9093:9093"
-    depends_on:
-      zookeeper:
-        condition: service_healthy
     environment:
-      # Zookeeper connection
-      KAFKA_CFG_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_CFG_ZOOKEEPER_CONNECTION_TIMEOUT_MS: 30000
-
-      # Listeners (INTERNAL for Docker Compose containers, EXTERNAL for host localhost)
-      KAFKA_CFG_LISTENERS: EXTERNAL://:9092,INTERNAL://:29092,CONTROLLER://:9093
-      KAFKA_CFG_ADVERTISED_LISTENERS: EXTERNAL://localhost:9092,INTERNAL://kafka:29092
-      KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
-      KAFKA_CFG_INTER_BROKER_LISTENER_NAME: INTERNAL
-
-      # Broker settings
-      KAFKA_CFG_BROKER_ID: 1
-      KAFKA_CFG_NUM_PARTITIONS: 6
-      KAFKA_CFG_DEFAULT_REPLICATION_FACTOR: 1
-      KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_CFG_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_CFG_TRANSACTION_STATE_LOG_MIN_ISR: 1
-
-      # Disable auto topic creation (topics created by kafka-init)
-      KAFKA_CFG_AUTO_CREATE_TOPICS_ENABLE: "false"
-
-      # Log retention
-      KAFKA_CFG_LOG_RETENTION_HOURS: 168
-      KAFKA_CFG_LOG_SEGMENT_BYTES: 1073741824
-      KAFKA_CFG_LOG_RETENTION_CHECK_INTERVAL_MS: 300000
-
-      # Producer tuning
-      KAFKA_CFG_MESSAGE_MAX_BYTES: 10485760
-
-      ALLOW_PLAINTEXT_LISTENER: "yes"
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: "broker,controller"
+      KAFKA_LISTENERS: "EXTERNAL://:9092,INTERNAL://:29092,CONTROLLER://:9093"
+      KAFKA_ADVERTISED_LISTENERS: "EXTERNAL://localhost:9092,INTERNAL://kafka:29092"
+      KAFKA_CONTROLLER_LISTENER_NAMES: "CONTROLLER"
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: "CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,INTERNAL:PLAINTEXT"
+      KAFKA_CONTROLLER_QUORUM_VOTERS: "1@kafka:9093"
+      KAFKA_INTER_BROKER_LISTENER_NAME: "INTERNAL"
+      KAFKA_NUM_PARTITIONS: 6
+      KAFKA_DEFAULT_REPLICATION_FACTOR: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_MESSAGE_MAX_BYTES: 10485760
     volumes:
-      - kafka_data:/bitnami/kafka
+      - kafka_data:/tmp/kraft-combined-logs
     healthcheck:
-      test: ["CMD-SHELL", "kafka-topics.sh --bootstrap-server localhost:9092 --list"]
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list"]
       interval: 15s
       timeout: 10s
       retries: 15
-      start_period: 40s
+      start_period: 30s
 
   # ──────────────────────────────────────────────────────────────────────────
   # Kafka Topic Initialization
   # Creates all required topics after Kafka is healthy
   # ──────────────────────────────────────────────────────────────────────────
   kafka-init:
-    image: bitnami/kafka:3.7
+    image: apache/kafka:3.7.1
     container_name: smarthire-kafka-init
     networks:
       - smarthire-net
@@ -220,19 +175,19 @@ services:
         echo "Creating Kafka topics..."
         for topic in \
           job.created job.published job.closed \
-          candidate.resume.uploaded ai.resume.parsed \
+          candidate.resume.uploaded candidate.profile.updated ai.resume.parsed \
           application.created application.shortlisted application.rejected application.hired \
           ai.match.completed \
           job.published.DLT application.created.DLT candidate.resume.uploaded.DLT; do
-          kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
-            --topic "$topic" \
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists \
+            --topic "$$topic" \
             --partitions 6 \
             --replication-factor 1 \
             --config retention.ms=604800000 \
             --config cleanup.policy=delete
         done
         echo "All Kafka topics created successfully."
-        kafka-topics.sh --bootstrap-server kafka:29092 --list
+        /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
     restart: on-failure
 
   # ──────────────────────────────────────────────────────────────────────────
@@ -252,7 +207,6 @@ services:
     environment:
       KAFKA_CLUSTERS_0_NAME: smarthire-local
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:29092
-      KAFKA_CLUSTERS_0_ZOOKEEPER: zookeeper:2181
       AUTH_TYPE: "LOGIN_FORM"
       SPRING_SECURITY_USER_NAME: ${KAFKA_UI_USER:-admin}
       SPRING_SECURITY_USER_PASSWORD: ${KAFKA_UI_PASSWORD:-admin123}
@@ -311,8 +265,8 @@ services:
       - xpack.security.enrollment.enabled=false
       - xpack.security.http.ssl.enabled=false
       - xpack.security.transport.ssl.enabled=false
-      - bootstrap.memory_lock=true
-      - "ES_JAVA_OPTS=-Xms512m -Xmx1g"
+      - bootstrap.memory_lock=false
+      - "ES_JAVA_OPTS=-Xms256m -Xmx512m"
       - ELASTIC_PASSWORD=${ELASTICSEARCH_PASSWORD:-elastic_secret}
       - ingest.geoip.downloader.enabled=false
     volumes:
@@ -335,6 +289,7 @@ services:
   # Kibana 8.13
   # ──────────────────────────────────────────────────────────────────────────
   kibana:
+    profiles: ["tools"]
     image: docker.elastic.co/kibana/kibana:8.13.4
     container_name: smarthire-kibana
     restart: unless-stopped
@@ -363,6 +318,7 @@ services:
   # Qdrant Vector Database (latest)
   # ──────────────────────────────────────────────────────────────────────────
   qdrant:
+    profiles: ["tools"]
     image: qdrant/qdrant:v1.9.1
     container_name: smarthire-qdrant
     restart: unless-stopped
@@ -509,6 +465,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -530,6 +487,7 @@ services:
       redis:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
@@ -558,6 +516,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -584,6 +543,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -609,6 +569,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -635,6 +596,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -660,6 +622,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       ELASTICSEARCH_URIS: http://elasticsearch:9200
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
@@ -681,9 +644,14 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-      qdrant:
-        condition: service_healthy
+      job-service:
+        condition: service_started
+      candidate-service:
+        condition: service_started
+      search-service:
+        condition: service_started
     environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092

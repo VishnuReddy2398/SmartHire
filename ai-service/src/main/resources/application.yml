@@ -15,6 +15,9 @@ server:
 spring:
   application:
     name: ai-service
+  autoconfigure:
+    exclude:
+      - org.springframework.ai.autoconfigure.openai.OpenAiAutoConfiguration
   servlet:
     multipart:
       max-file-size: 10MB
