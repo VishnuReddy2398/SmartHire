@@ -194,6 +194,7 @@ services:
   # Kafka UI (provectus/kafka-ui — free, open source)
   # ──────────────────────────────────────────────────────────────────────────
   kafka-ui:
+    profiles: ["tools"]
     image: provectuslabs/kafka-ui:v0.7.2
     container_name: smarthire-kafka-ui
     restart: unless-stopped
@@ -266,7 +267,7 @@ services:
       - xpack.security.http.ssl.enabled=false
       - xpack.security.transport.ssl.enabled=false
       - bootstrap.memory_lock=false
-      - "ES_JAVA_OPTS=-Xms256m -Xmx512m"
+      - "ES_JAVA_OPTS=-Xms128m -Xmx256m"
       - ELASTIC_PASSWORD=${ELASTICSEARCH_PASSWORD:-elastic_secret}
       - ingest.geoip.downloader.enabled=false
     volumes:
@@ -465,7 +466,7 @@ services:
       redis:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -487,7 +488,7 @@ services:
       redis:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
       JWT_SECRET: ${JWT_SECRET:-404E635266556A586E3272357538782F413F4428472B4B6250645367566B5970}
@@ -516,7 +517,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -543,7 +544,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -569,7 +570,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -596,7 +597,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       POSTGRES_HOST: postgres
       POSTGRES_USER: ${POSTGRES_USER:-smarthire}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-smarthire_secret_change_me}
@@ -622,7 +623,7 @@ services:
       kafka:
         condition: service_healthy
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       ELASTICSEARCH_URIS: http://elasticsearch:9200
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
@@ -651,7 +652,7 @@ services:
       search-service:
         condition: service_started
     environment:
-      JAVA_OPTS: "-Xms96m -Xmx256m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
+      JAVA_OPTS: "-Xms64m -Xmx192m -XX:+UseG1GC -Djava.security.egd=file:/dev/./urandom"
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_secret}
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
