@@ -1,0 +1,10 @@
+environment            = "prod"
+location               = "centralindia"
+aks_vm_size            = "Standard_B2ms"
+aks_min_nodes          = 1
+aks_max_nodes          = 2
+enable_azure_firewall  = false
+enable_managed_postgres = false
+key_vault_purge_protection = false
+budget_amount_usd      = 150
+budget_alert_email     = "you@finbudi.com"

@@ -20,6 +20,13 @@ persistence:
   storageClassName: ""
   size: 20Gi
 
+# Azure Key Vault Secrets Store CSI integration (enabled in AKS env values)
+azureKeyVault:
+  enabled: false
+  keyVaultName: ""
+  tenantId: ""
+  clientId: ""
+
 dependencies:
   postgresInit:
     enabled: false

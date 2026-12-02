@@ -1,0 +1,49 @@
+global:
+  environment: prod
+  domain: smarthire.finbudi.com
+  tls:
+    enabled: true
+    secretName: smarthire-prod-tls
+
+persistence:
+  enabled: true
+  accessMode: ReadWriteMany
+  storageClassName: "azurefile-csi"
+  size: 20Gi
+
+config:
+  springProfiles: prod
+  corsAllowedOrigins: "https://smarthire.finbudi.com"
+  aiProvider: "auto"
+  aiModel: "gemini-2.5-flash"
+
+# Production HA defaults (for $200 trial learning with 1-node AKS, pass --set services.*.replicas=1 or scale AKS nodes to 2-3)
+services:
+  apiGateway:
+    replicas: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+  authService:
+    replicas: 2
+  jobService:
+    replicas: 2
+  candidateService:
+    replicas: 2
+  pipelineService:
+    replicas: 2
+  notificationService:
+    replicas: 2
+  searchService:
+    replicas: 2
+  aiService:
+    replicas: 2
+    autoscaling:
+      enabled: true
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 75
+  frontend:
+    replicas: 2

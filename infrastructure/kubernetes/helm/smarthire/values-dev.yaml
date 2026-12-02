@@ -1,0 +1,70 @@
+global:
+  environment: dev
+  domain: dev.smarthire.finbudi.com
+  tls:
+    enabled: true
+    secretName: smarthire-dev-tls
+
+persistence:
+  enabled: true
+  accessMode: ReadWriteMany
+  storageClassName: "azurefile-csi"
+  size: 5Gi
+
+config:
+  springProfiles: prod
+  corsAllowedOrigins: "https://dev.smarthire.finbudi.com"
+  aiProvider: "auto"
+  aiModel: "gemini-2.5-flash"
+
+# Lightweight $200-credit-friendly sizing for Dev
+services:
+  apiGateway:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+    autoscaling:
+      enabled: false
+  authService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  jobService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  candidateService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  pipelineService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  notificationService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 400m, memory: 384Mi }
+  searchService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+  aiService:
+    replicas: 1
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
+    autoscaling:
+      enabled: false
+  frontend:
+    replicas: 1
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { cpu: 200m, memory: 128Mi }

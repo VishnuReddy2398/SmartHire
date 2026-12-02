@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="740" viewBox="0 0 1280 740">
+  <defs>
+    <style>
+      .t { font: 800 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .sub { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #475569; }
+      .sec { font: 800 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1e3a8a; letter-spacing: 0.8px; }
+      .h { font: 700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+      .p { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #334155; }
+      .pill { font: 700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #0f172a; }
+    </style>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0284c7" />
+    </marker>
+    <marker id="arrPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#7c3aed" />
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1280" height="740" rx="14" fill="#f8fafc" />
+  <rect x="16" y="16" width="1248" height="708" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+
+  <text x="40" y="50" class="t">SmartHire AI on Azure Cloud ($200 Free-Credit Learning Architecture)</text>
+  <text x="40" y="70" class="sub">Namecheap DNS (finbudi.com) • Hub-Spoke VNet Peering • NSG Firewalls • AKS + Azure CNI NetworkPolicy • ACR • Key Vault CSI • Multi-Stage CI/CD</text>
+
+  <!-- Internet + Namecheap DNS -->
+  <rect x="40" y="92" width="380" height="84" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6" />
+  <text x="230" y="116" text-anchor="middle" class="h">Namecheap DNS (finbudi.com) + Browser</text>
+  <text x="230" y="135" text-anchor="middle" class="p">A Records: smarthire, dev.smarthire, qa.smarthire, preprod.smarthire</text>
+  <text x="230" y="153" text-anchor="middle" class="p">Same-origin HTTPS: frontend (/) + API calls (/api/**)</text>
+
+  <!-- CI/CD Azure Pipelines -->
+  <rect x="460" y="92" width="780" height="84" rx="10" fill="#faf5ff" stroke="#7c3aed" stroke-width="1.6" />
+  <text x="850" y="116" text-anchor="middle" class="h">Azure Pipelines / GitHub CD (develop -> qa -> preprod -> main)</text>
+  <text x="850" y="135" text-anchor="middle" class="p">Stage 1: Maven Verify (80% JaCoCo) + Angular Build + Helm Lint  |  Stage 2: Docker Build/Push 9 Images -> ACR</text>
+  <text x="850" y="153" text-anchor="middle" class="p">Stage 3-6: Helm Upgrade to smarthire-dev -> smarthire-qa -> smarthire-preprod (Approval) -> smarthire-prod (Approval)</text>
+
+  <line x1="230" y1="176" x2="230" y2="220" stroke="#0284c7" stroke-width="2" marker-end="url(#arr)" />
+  <text x="242" y="203" class="p">HTTPS 443 (Let's Encrypt TLS)</text>
+  <line x1="850" y1="176" x2="850" y2="220" stroke="#7c3aed" stroke-width="2" marker-end="url(#arrPurple)" />
+  <text x="862" y="203" class="p">Push Images &amp; Helm Upgrade</text>
+
+  <!-- Hub VNet -->
+  <rect x="36" y="224" width="290" height="288" rx="12" fill="#f0f9ff" stroke="#0284c7" stroke-width="1.6" />
+  <text x="52" y="246" class="sec">HUB VNET (10.10.0.0/16)</text>
+  <rect x="52" y="262" width="258" height="96" rx="8" fill="#ffffff" stroke="#7dd3fc" stroke-width="1.4" />
+  <text x="181" y="285" text-anchor="middle" class="h">AzureFirewallSubnet (10.10.1.0/24)</text>
+  <text x="181" y="304" text-anchor="middle" class="p">Optional Azure Firewall (disabled by</text>
+  <text x="181" y="320" text-anchor="middle" class="p">default to save $200 credit)</text>
+  <rect x="52" y="376" width="258" height="114" rx="8" fill="#ffffff" stroke="#7dd3fc" stroke-width="1.4" />
+  <text x="181" y="400" text-anchor="middle" class="h">snet-hub-mgmt (10.10.2.0/24)</text>
+  <text x="181" y="420" text-anchor="middle" class="p">Ops / Bastion / Management CIDR</text>
+  <text x="181" y="438" text-anchor="middle" class="p">Allowed to reach private Data NSG</text>
+
+  <!-- VNet Peering Arrow -->
+  <line x1="326" y1="365" x2="394" y2="365" stroke="#0284c7" stroke-width="2.4" marker-start="url(#arr)" marker-end="url(#arr)" />
+  <text x="360" y="346" text-anchor="middle" class="pill">VNet</text>
+  <text x="360" y="358" text-anchor="middle" class="pill">Peering</text>
+
+  <!-- Spoke VNet -->
+  <rect x="396" y="224" width="600" height="390" rx="12" fill="#f8fafc" stroke="#0f172a" stroke-width="1.6" />
+  <text x="414" y="246" class="sec">SPOKE WORKLOAD VNET (10.20.0.0/16) — rg-smarthire-prod</text>
+
+  <!-- Ingress Subnet -->
+  <rect x="414" y="262" width="564" height="74" rx="8" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.4" />
+  <text x="696" y="284" text-anchor="middle" class="h">snet-ingress (10.20.16.0/24) + NSG Firewall (Allow 80/443 Only, DenyAll Inbound)</text>
+  <text x="696" y="303" text-anchor="middle" class="p">NGINX Ingress Controller + cert-manager Let's Encrypt TLS: "/" -> frontend:80  |  "/api/**" -> api-gateway:8080</text>
+
+  <!-- AKS Nodes Subnet -->
+  <rect x="414" y="352" width="564" height="162" rx="8" fill="#ecfdf5" stroke="#10b981" stroke-width="1.5" />
+  <text x="696" y="374" text-anchor="middle" class="h">snet-aks-nodes (10.20.0.0/20) + NSG + AKS (Azure CNI Overlay + NetworkPolicy)</text>
+  <text x="696" y="393" text-anchor="middle" class="p">Node Pool: Standard_B2ms (1-2 nodes auto-scaled, Free AKS Control Plane)</text>
+  <rect x="430" y="408" width="256" height="44" rx="6" fill="#ffffff" stroke="#10b981" />
+  <text x="558" y="427" text-anchor="middle" class="pill">Namespaces: dev | qa | preprod | prod</text>
+  <text x="558" y="442" text-anchor="middle" class="p">frontend + api-gateway (Ingress Entry)</text>
+  <rect x="702" y="408" width="260" height="44" rx="6" fill="#ffffff" stroke="#10b981" />
+  <text x="832" y="427" text-anchor="middle" class="pill">7 Internal Microservices + Pod Policies</text>
+  <text x="832" y="442" text-anchor="middle" class="p">auth, job, candidate, pipeline, notif, search, ai</text>
+  <rect x="430" y="460" width="532" height="40" rx="6" fill="#ffffff" stroke="#059669" />
+  <text x="696" y="484" text-anchor="middle" class="p">Azure Files CSI (ReadWriteMany PVC for candidate/ai resumes) + Workload Identity / Secrets Store CSI Volume</text>
+
+  <!-- Data Subnet -->
+  <rect x="414" y="530" width="564" height="68" rx="8" fill="#f1f5f9" stroke="#475569" stroke-width="1.4" />
+  <text x="696" y="553" text-anchor="middle" class="h">snet-data (10.20.20.0/24) + NSG Firewall (Allow 5432,6379,9092,5672,9200 ONLY from AKS CIDR)</text>
+  <text x="696" y="573" text-anchor="middle" class="p">Private PostgreSQL Flexible Server Delegation OR In-Cluster Stateful Postgres + Redis + Kafka + RabbitMQ + ES</text>
+
+  <!-- Right Side Azure PaaS Services -->
+  <rect x="1020" y="224" width="224" height="118" rx="10" fill="#fef3c7" stroke="#d97706" stroke-width="1.5" />
+  <text x="1132" y="248" text-anchor="middle" class="h">Azure Container Registry</text>
+  <text x="1132" y="268" text-anchor="middle" class="p">ACR (equivalent to AWS ECR)</text>
+  <text x="1132" y="286" text-anchor="middle" class="p">Private Pull via AKS Kubelet</text>
+  <text x="1132" y="304" text-anchor="middle" class="p">AcrPull RBAC (Zero passwords)</text>
+
+  <rect x="1020" y="358" width="224" height="132" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="1.5" />
+  <text x="1132" y="382" text-anchor="middle" class="h">Azure Key Vault (RBAC)</text>
+  <text x="1132" y="402" text-anchor="middle" class="p">JWT-SECRET, DB/Redis/RMQ</text>
+  <text x="1132" y="420" text-anchor="middle" class="p">Passwords, GEMINI_API_KEY</text>
+  <text x="1132" y="438" text-anchor="middle" class="p">Synced via CSI Provider into</text>
+  <text x="1132" y="456" text-anchor="middle" class="p">K8s Secret smarthire-secrets</text>
+
+  <rect x="1020" y="506" width="224" height="108" rx="10" fill="#ecfeff" stroke="#0891b2" stroke-width="1.5" />
+  <text x="1132" y="530" text-anchor="middle" class="h">FinOps $200 Protection</text>
+  <text x="1132" y="550" text-anchor="middle" class="p">Azure Budget Alert ($150 cap)</text>
+  <text x="1132" y="568" text-anchor="middle" class="p">az aks stop / start script</text>
+  <text x="1132" y="586" text-anchor="middle" class="p">1-Cmd az group delete cleanup</text>
+
+  <text x="40" y="690" class="sub">Note: AKS Kubelet pulls images from ACR via RBAC AcrPull; AKS Secrets CSI Driver reads Azure Key Vault via Managed Identity (no credentials stored in Git).</text>
+</svg>

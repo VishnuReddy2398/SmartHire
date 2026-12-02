@@ -33,8 +33,9 @@ spec:
         runAsUser: 10001
         fsGroup: 10001
         {{- end }}
-      {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
+      {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") (and (ne $service.name "frontend") $.Values.azureKeyVault.enabled) }}
       volumes:
+        {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
         - name: resume-uploads
           {{- if $.Values.persistence.enabled }}
           persistentVolumeClaim:
@@ -42,6 +43,15 @@ spec:
           {{- else }}
           emptyDir: {}
           {{- end }}
+        {{- end }}
+        {{- if and (ne $service.name "frontend") $.Values.azureKeyVault.enabled }}
+        - name: akv-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: smarthire-akv-secrets
+        {{- end }}
       {{- end }}
       containers:
         - name: {{ $service.name }}
@@ -128,10 +138,17 @@ spec:
                   key: LOCAL_LLM_API_KEY
             {{- end }}
           {{- end }}
-          {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
+          {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") (and (ne $service.name "frontend") $.Values.azureKeyVault.enabled) }}
           volumeMounts:
+            {{- if or (eq $service.name "candidate-service") (eq $service.name "ai-service") }}
             - name: resume-uploads
               mountPath: {{ $.Values.config.resumeStorageDir }}
+            {{- end }}
+            {{- if and (ne $service.name "frontend") $.Values.azureKeyVault.enabled }}
+            - name: akv-secrets
+              mountPath: "/mnt/secrets-store"
+              readOnly: true
+            {{- end }}
           {{- end }}
           resources:
             {{- toYaml $service.resources | nindent 12 }}
