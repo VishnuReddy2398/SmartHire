@@ -81,6 +81,7 @@ jobs:
     needs: [backend-build-test, frontend-build]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         service:
           - api-gateway
@@ -108,7 +109,7 @@ jobs:
           ./mvnw clean package -DskipTests -pl ${{ matrix.service }} -am
 
       - name: Set up Docker Buildx
-        uses: actions/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v3
 
       - name: Build Docker image
         uses: docker/build-push-action@v5
