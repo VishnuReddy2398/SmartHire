@@ -24,8 +24,8 @@ variable "aks_min_nodes" {
 
 variable "aks_max_nodes" {
   type        = number
-  default     = 2
-  description = "Maximum AKS worker count under autoscaling"
+  default     = 3
+  description = "Maximum AKS worker count under autoscaling (keeps headroom for prod pods within $200 credit)"
 }
 
 variable "enable_azure_firewall" {
@@ -51,6 +51,18 @@ variable "key_vault_purge_protection" {
   type        = bool
   default     = false
   description = "Set true in real enterprise prod; false in $200 free-credit learning so teardown deletes cleanly"
+}
+
+variable "enable_budget" {
+  type        = bool
+  default     = true
+  description = "Enable Azure Consumption Budget alert (set false if Free Trial subscription restricts RG budgets)"
+}
+
+variable "budget_start_date" {
+  type        = string
+  default     = "2026-12-01T00:00:00Z"
+  description = "First day of the current month in UTC (YYYY-MM-01T00:00:00Z) required by Azure Budgets"
 }
 
 variable "budget_amount_usd" {

@@ -1,8 +1,20 @@
 # =============================================================================
 # Cost-Optimized Stateful Infrastructure for Azure $200 Free-Credit Learning
-# Provides in-namespace postgres-service, redis-service, kafka-service,
-# rabbitmq-service, and elasticsearch-service matching Helm ConfigMap DNS names.
+# Provides in-namespace postgres-service (with auto DB init), redis-service,
+# kafka-service, rabbitmq-service, and elasticsearch-service.
 # =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init-scripts
+data:
+  init-dbs.sh: |
+    #!/bin/sh
+    set -e
+    for db in smarthire_job smarthire_candidate smarthire_pipeline smarthire_notification; do
+      psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "smarthire_auth" -c "CREATE DATABASE $db;" || true
+    done
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,10 +27,18 @@ spec:
     metadata:
       labels: { app: postgres-service }
     spec:
+      volumes:
+        - name: init-scripts
+          configMap:
+            name: postgres-init-scripts
+            defaultMode: 0755
       containers:
         - name: postgres
           image: postgres:16-alpine
           ports: [{ containerPort: 5432 }]
+          volumeMounts:
+            - name: init-scripts
+              mountPath: /docker-entrypoint-initdb.d
           env:
             - name: POSTGRES_USER
               value: "smarthire"

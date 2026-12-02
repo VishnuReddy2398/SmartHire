@@ -17,33 +17,60 @@ config:
   aiProvider: "auto"
   aiModel: "gemini-2.5-flash"
 
-# Production HA defaults (for $200 trial learning with 1-node AKS, pass --set services.*.replicas=1 or scale AKS nodes to 2-3)
+# Production HA topology sized cleanly to fit inside 2-3 Standard_B2ms AKS nodes ($200 trial friendly)
 services:
   apiGateway:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
     autoscaling:
       enabled: true
       minReplicas: 2
-      maxReplicas: 6
+      maxReplicas: 4
       targetCPUUtilizationPercentage: 70
   authService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
   jobService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
   candidateService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
   pipelineService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 500m, memory: 512Mi }
   notificationService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 256Mi }
+      limits: { cpu: 400m, memory: 512Mi }
   searchService:
     replicas: 2
+    resources:
+      requests: { cpu: 100m, memory: 384Mi }
+      limits: { cpu: 500m, memory: 768Mi }
   aiService:
     replicas: 2
+    resources:
+      requests: { cpu: 150m, memory: 384Mi }
+      limits: { cpu: 800m, memory: 768Mi }
     autoscaling:
       enabled: true
       minReplicas: 2
-      maxReplicas: 6
+      maxReplicas: 4
       targetCPUUtilizationPercentage: 75
   frontend:
     replicas: 2
+    resources:
+      requests: { cpu: 50m, memory: 64Mi }
+      limits: { cpu: 200m, memory: 128Mi }
