@@ -61,6 +61,10 @@ Thumbs.db
 .terraform/
 *.tfstate
 *.tfstate.backup
+*.tfvars
+!*.tfvars.example
+tfplan
+*.tfplan
 .terraform.lock.hcl
 
 # Environment files

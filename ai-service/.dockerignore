@@ -1,0 +1,7 @@
+src/
+.git/
+target/*
+!target/*.jar
+target/*.jar.original
+*.log
+.DS_Store
