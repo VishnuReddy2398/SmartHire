@@ -1,6 +1,6 @@
 global:
   environment: preprod
-  domain: preprod.smarthire.finbudi.com
+  domain: preprod.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-preprod-tls
@@ -9,4 +9,4 @@ persistence:
   size: 10Gi
 
 config:
-  corsAllowedOrigins: "https://preprod.smarthire.finbudi.com"
+  corsAllowedOrigins: "https://preprod.52.151.205.169.sslip.io"

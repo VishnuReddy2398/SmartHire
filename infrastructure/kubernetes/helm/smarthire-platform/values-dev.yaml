@@ -1,6 +1,6 @@
 global:
   environment: dev
-  domain: dev.smarthire.finbudi.com
+  domain: dev.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-dev-tls
@@ -9,4 +9,4 @@ persistence:
   size: 5Gi
 
 config:
-  corsAllowedOrigins: "https://dev.smarthire.finbudi.com"
+  corsAllowedOrigins: "https://dev.52.151.205.169.sslip.io"

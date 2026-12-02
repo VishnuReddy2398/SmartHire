@@ -1,6 +1,6 @@
 global:
   environment: prod
-  domain: smarthire.finbudi.com
+  domain: smarthire.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-prod-tls
@@ -38,7 +38,7 @@ config:
   elasticsearchPort: "9200"
   elasticsearchUris: "http://elasticsearch-service:9200"
   resumeStorageDir: "/var/smarthire/uploads"
-  corsAllowedOrigins: "https://smarthire.finbudi.com"
+  corsAllowedOrigins: "https://smarthire.52.151.205.169.sslip.io"
   aiProvider: "auto"
   aiModel: "gemini-2.5-flash"
   localLlmBaseUrl: ""

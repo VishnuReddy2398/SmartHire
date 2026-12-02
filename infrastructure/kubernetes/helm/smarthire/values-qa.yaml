@@ -1,6 +1,6 @@
 global:
   environment: qa
-  domain: qa.smarthire.finbudi.com
+  domain: qa.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-qa-tls
@@ -13,7 +13,7 @@ persistence:
 
 config:
   springProfiles: prod
-  corsAllowedOrigins: "https://qa.smarthire.finbudi.com"
+  corsAllowedOrigins: "https://qa.52.151.205.169.sslip.io"
   aiProvider: "auto"
   aiModel: "gemini-2.5-flash"
 

@@ -1,6 +1,6 @@
 global:
   environment: prod
-  domain: smarthire.finbudi.com
+  domain: smarthire.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-prod-tls
@@ -13,7 +13,7 @@ persistence:
 
 config:
   springProfiles: prod
-  corsAllowedOrigins: "https://smarthire.finbudi.com"
+  corsAllowedOrigins: "https://smarthire.52.151.205.169.sslip.io"
   aiProvider: "auto"
   aiModel: "gemini-2.5-flash"
 

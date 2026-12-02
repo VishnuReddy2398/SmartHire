@@ -1,6 +1,6 @@
 global:
   environment: prod
-  domain: smarthire.finbudi.com
+  domain: smarthire.52.151.205.169.sslip.io
   tls:
     enabled: true
     secretName: smarthire-prod-tls
@@ -9,4 +9,4 @@ persistence:
   size: 20Gi
 
 config:
-  corsAllowedOrigins: "https://smarthire.finbudi.com"
+  corsAllowedOrigins: "https://smarthire.52.151.205.169.sslip.io"
