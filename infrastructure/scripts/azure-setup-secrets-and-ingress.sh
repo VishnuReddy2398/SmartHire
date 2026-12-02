@@ -28,12 +28,12 @@ az keyvault secret set --vault-name "$KV" --name JWT-SECRET --value "$JWT_SEC" >
 az keyvault secret set --vault-name "$KV" --name POSTGRES-PASSWORD --value "$PG_PASS" >/dev/null
 az keyvault secret set --vault-name "$KV" --name REDIS-PASSWORD --value "$REDIS_PASS" >/dev/null
 az keyvault secret set --vault-name "$KV" --name RABBITMQ-PASSWORD --value "$RMQ_PASS" >/dev/null
-az keyvault secret set --vault-name "$KV" --name GEMINI-API-KEY --value "${GEMINI_KEY:-}" >/dev/null
-az keyvault secret set --vault-name "$KV" --name OPENAI-API-KEY --value "" >/dev/null
-az keyvault secret set --vault-name "$KV" --name OPENROUTER-API-KEY --value "" >/dev/null
-az keyvault secret set --vault-name "$KV" --name LOCAL-LLM-API-KEY --value "" >/dev/null
-az keyvault secret set --vault-name "$KV" --name MAIL-USERNAME --value "${MAIL_USER:-}" >/dev/null
-az keyvault secret set --vault-name "$KV" --name MAIL-PASSWORD --value "${MAIL_PASS:-}" >/dev/null
+az keyvault secret set --vault-name "$KV" --name GEMINI-API-KEY --value "${GEMINI_KEY:-CHANGE_ME}" >/dev/null
+az keyvault secret set --vault-name "$KV" --name OPENAI-API-KEY --value "CHANGE_ME" >/dev/null
+az keyvault secret set --vault-name "$KV" --name OPENROUTER-API-KEY --value "CHANGE_ME" >/dev/null
+az keyvault secret set --vault-name "$KV" --name LOCAL-LLM-API-KEY --value "CHANGE_ME" >/dev/null
+az keyvault secret set --vault-name "$KV" --name MAIL-USERNAME --value "${MAIL_USER:-disabled}" >/dev/null
+az keyvault secret set --vault-name "$KV" --name MAIL-PASSWORD --value "${MAIL_PASS:-disabled}" >/dev/null
 
 echo "==> Installing NGINX Ingress Controller..."
 helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx >/dev/null
@@ -47,7 +47,8 @@ helm upgrade --install ingress-nginx ingress-nginx/ingress-nginx \
 echo "==> Installing cert-manager for Let's Encrypt TLS (*.smarthire.finbudi.com)..."
 helm upgrade --install cert-manager jetstack/cert-manager \
   --namespace cert-manager --create-namespace \
-  --set crds.enabled=true
+  --set crds.enabled=true \
+  --wait --timeout 5m
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 kubectl apply -f "$SCRIPT_DIR/../kubernetes/cert-manager-issuer.yaml"
