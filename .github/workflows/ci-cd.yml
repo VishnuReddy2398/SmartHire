@@ -2,9 +2,9 @@ name: SmartHire CI/CD Pipeline
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [ main ]
   pull_request:
-    branches: [ main, master ]
+    branches: [ develop, qa, preprod, main ]
 
 permissions:
   contents: read
@@ -81,6 +81,7 @@ jobs:
     needs: [backend-build-test, frontend-build]
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false
       matrix:
         service:
           - api-gateway
@@ -108,7 +109,7 @@ jobs:
           ./mvnw clean package -DskipTests -pl ${{ matrix.service }} -am
 
       - name: Set up Docker Buildx
-        uses: actions/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v3
 
       - name: Build Docker image
         uses: docker/build-push-action@v5
@@ -132,10 +133,14 @@ jobs:
         with:
           version: 'v3.14.0'
 
-      - name: Lint Helm Chart
+      - name: Lint Helm Charts
         run: |
           helm lint infrastructure/kubernetes/helm/smarthire
+          helm lint infrastructure/kubernetes/helm/smarthire-platform
+          helm lint infrastructure/kubernetes/helm/smarthire-service
 
       - name: Dry-run Template Rendering
         run: |
-          helm template smarthire infrastructure/kubernetes/helm/smarthire --debug
+          helm template smarthire infrastructure/kubernetes/helm/smarthire > /dev/null
+          helm template smarthire-platform infrastructure/kubernetes/helm/smarthire-platform -f infrastructure/kubernetes/helm/smarthire-platform/values-dev.yaml > /dev/null
+          helm template api-gateway infrastructure/kubernetes/helm/smarthire-service -f api-gateway/helm-values.yaml > /dev/null
