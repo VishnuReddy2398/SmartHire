@@ -1,0 +1,21 @@
+{{- if .Values.networkPolicy.enabled -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Values.serviceName }}-ingress-policy
+  labels:
+    {{- include "smarthire-service.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ .Values.serviceName }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        {{- range $caller := .Values.networkPolicy.allowedFrom }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $caller }}
+        {{- end }}
+{{- end }}

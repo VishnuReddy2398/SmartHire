@@ -129,10 +129,14 @@ kubectl apply -n smarthire-dev -f infrastructure/kubernetes/infra-dependencies.y
      - `TENANT_ID` = `<tenant_id>`
      - `AKS_KV_CLIENT_ID` = `<aks_kv_csi_client_id>`
    - **Pipelines -> Environments**: Create `smarthire-dev`, `smarthire-qa`, `smarthire-preprod`, and `smarthire-prod`. Under **Approvals and checks** on `smarthire-preprod` and `smarthire-prod`, add yourself as an approver!
-   - **Pipelines -> New pipeline** -> point to [azure-pipelines.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/azure-pipelines.yml).
+   - **Pipelines -> New pipeline** -> either register [azure-pipelines.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/azure-pipelines.yml) (smart path-detection dispatcher) **or** register each microservice's independent pipeline (`<service>/azure-pipeline.yml`) plus [azure-pipeline-platform.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/infrastructure/azure-pipeline-platform.yml) so changing `job-service/` builds and rolls out **only** `job-service` via its own Helm release.
 3. Test the full flow: merge feature code -> `develop` (auto-deploys Dev) -> PR to `qa` (auto-deploys QA) -> PR to `preprod` (waits for UAT approval) -> PR to `main` (waits for Prod approval -> live on **`https://smarthire.finbudi.com`**!).
+4. Roll back an individual broken service without affecting any other service:
+   ```bash
+   helm rollback job-service 1 -n smarthire-prod
+   ```
 
-*(Prefer GitHub Actions instead? Set the same `AZURE_CREDENTIALS` secret and repository variables in GitHub and use [azure-cd.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/.github/workflows/azure-cd.yml).)*
+*(Prefer GitHub Actions instead? Set the same `AZURE_CREDENTIALS` secret and repository variables in GitHub and use [azure-cd.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/.github/workflows/azure-cd.yml), which also auto-detects changed services or lets you pick a single service manually via **Run workflow**.)*
 
 ---
 

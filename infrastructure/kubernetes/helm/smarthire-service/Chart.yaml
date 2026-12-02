@@ -1,0 +1,6 @@
+apiVersion: v2
+name: smarthire-service
+description: Reusable independent microservice Helm chart for SmartHire AI
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

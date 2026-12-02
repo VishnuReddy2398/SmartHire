@@ -1,0 +1,12 @@
+global:
+  environment: qa
+  domain: qa.smarthire.finbudi.com
+  tls:
+    enabled: true
+    secretName: smarthire-qa-tls
+
+persistence:
+  size: 5Gi
+
+config:
+  corsAllowedOrigins: "https://qa.smarthire.finbudi.com"

@@ -1,0 +1,18 @@
+trigger:
+  branches:
+    include: [ develop, qa, preprod, main ]
+  paths:
+    include:
+      - candidate-service/**
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: smarthire-azure-vars
+
+extends:
+  template: ../.azure/templates/service-pipeline.yml
+  parameters:
+    serviceName: candidate-service
+    isFrontend: false

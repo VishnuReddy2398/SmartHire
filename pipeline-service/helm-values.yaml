@@ -1,0 +1,22 @@
+serviceName: pipeline-service
+port: 8084
+servicePort: 8084
+isFrontend: false
+needsResumePvc: false
+
+requiredSecrets:
+  - JWT_SECRET
+  - POSTGRES_PASSWORD
+
+networkPolicy:
+  enabled: true
+  allowedFrom:
+    - api-gateway
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

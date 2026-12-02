@@ -1,0 +1,25 @@
+serviceName: notification-service
+port: 8085
+servicePort: 8085
+isFrontend: false
+needsResumePvc: false
+
+requiredSecrets:
+  - JWT_SECRET
+  - POSTGRES_PASSWORD
+  - RABBITMQ_PASSWORD
+  - MAIL_USERNAME
+  - MAIL_PASSWORD
+
+networkPolicy:
+  enabled: true
+  allowedFrom:
+    - api-gateway
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 400m
+    memory: 512Mi

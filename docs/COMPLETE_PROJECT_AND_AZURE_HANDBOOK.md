@@ -270,3 +270,17 @@ SmartHire implements **7 layers of defense-in-depth**:
   ./infrastructure/scripts/azure-cost-control.sh destroy rg-smarthire-prod
   ```
   Verify inside **Azure Portal -> Resource groups** that `rg-smarthire-prod` is gone.
+
+---
+
+## 9. Deploying & Rolling Back Each Service Independently (Enterprise Pattern)
+
+Each of the 9 services has its own `helm-values.yaml` and path-filtered `azure-pipeline.yml` (backed by [service-pipeline.yml](file:///Users/vishnureddy/Documents/Ai/smarthire/.azure/templates/service-pipeline.yml) and [smarthire-service](file:///Users/vishnureddy/Documents/Ai/smarthire/infrastructure/kubernetes/helm/smarthire-service)), while shared config/Vault/PVC/Ingress live in [smarthire-platform](file:///Users/vishnureddy/Documents/Ai/smarthire/infrastructure/kubernetes/helm/smarthire-platform):
+
+- **Change only `job-service/**`:** Only `job-service` runs Maven Verify, builds & pushes `job-service:<tag>` to ACR, and runs `helm upgrade --install job-service ...` in AKS. The other 8 services keep running untouched with zero pod restarts.
+- **Deploy one service manually:** In Azure DevOps pick `targetService: job-service`, or in GitHub Actions click **Run workflow -> target_service -> job-service**.
+- **Independent rollback (`<15s`):**
+  ```bash
+  helm history job-service -n smarthire-prod
+  helm rollback job-service 1 -n smarthire-prod
+  ```

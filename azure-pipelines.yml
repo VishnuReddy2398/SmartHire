@@ -1,31 +1,39 @@
 # ==============================================================================
-# SmartHire AI — Enterprise Multi-Stage Azure DevOps CI/CD Pipeline
-# Branches:
-#   develop -> Build -> ACR Push -> Deploy Dev  (dev.smarthire.finbudi.com)
-#   qa      -> Build -> ACR Push -> Deploy QA   (qa.smarthire.finbudi.com)
-#   preprod -> Build -> ACR Push -> Deploy Pre-Prod (Approval Gate) (preprod.smarthire.finbudi.com)
-#   main    -> Build -> ACR Push -> Deploy Prod (Manual Approval Gate) (smarthire.finbudi.com)
-#
-# Configure Variable Group `smarthire-azure-vars` in Azure DevOps Pipelines Library:
-#   AZURE_SERVICE_CONNECTION, AZURE_RESOURCE_GROUP, AKS_CLUSTER_NAME,
-#   ACR_NAME, ACR_LOGIN_SERVER, KEY_VAULT_NAME, TENANT_ID, AKS_KV_CLIENT_ID
+# SmartHire AI — Smart Path-Aware Dispatcher Pipeline (Azure DevOps)
+# - Automatic push: detects ONLY changed services via `git diff` and builds/deploys
+#   each changed service independently using its own Helm release.
+# - Manual run: pick a single service in `targetService` (or `all` / `changed-only`).
+# - For dedicated per-service pipelines, register each `<service>/azure-pipeline.yml`.
 # ==============================================================================
+parameters:
+  - name: targetService
+    displayName: 'Service to Build & Deploy'
+    type: string
+    default: 'changed-only'
+    values:
+      - changed-only
+      - all
+      - api-gateway
+      - auth-service
+      - job-service
+      - candidate-service
+      - pipeline-service
+      - notification-service
+      - search-service
+      - ai-service
+      - frontend
+  - name: deployPlatform
+    displayName: 'Also Deploy Shared Platform Chart (Ingress/KeyVault/ConfigMap)'
+    type: boolean
+    default: true
 
 trigger:
   branches:
-    include:
-      - develop
-      - qa
-      - preprod
-      - main
+    include: [ develop, qa, preprod, main ]
 
 pr:
   branches:
-    include:
-      - develop
-      - qa
-      - preprod
-      - main
+    include: [ develop, qa, preprod, main ]
 
 pool:
   vmImage: 'ubuntu-latest'
@@ -34,242 +42,114 @@ variables:
   - group: smarthire-azure-vars
   - name: IMAGE_TAG
     value: '$(Build.BuildId)'
-  - name: HELM_CHART_PATH
-    value: 'infrastructure/kubernetes/helm/smarthire'
 
 stages:
-  # ----------------------------------------------------------------------------
-  # STAGE 1: CI — Java 17 Maven Verify + 80% JaCoCo Gate + Angular Build + Helm
-  # ----------------------------------------------------------------------------
-  - stage: Build_And_Test
-    displayName: '1. CI: Build, Test, JaCoCo >=80% & Helm Lint'
+  - stage: Detect_And_Test
+    displayName: '1. Detect Changed Services & Run CI'
     jobs:
-      - job: BackendBuildAndTest
-        displayName: 'Backend Maven Verify & JaCoCo'
+      - job: DetectServices
+        displayName: 'Detect Target Services'
+        steps:
+          - checkout: self
+            fetchDepth: 2
+          - bash: |
+              set -euo pipefail
+              ALL="api-gateway auth-service job-service candidate-service pipeline-service notification-service search-service ai-service frontend"
+              SELECTED="${{ parameters.targetService }}"
+              if [ "$SELECTED" = "all" ]; then
+                TARGET_LIST="$ALL"
+              elif [ "$SELECTED" != "changed-only" ]; then
+                TARGET_LIST="$SELECTED"
+              else
+                CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
+                TARGET_LIST=""
+                for svc in $ALL; do
+                  if echo "$CHANGED_FILES" | grep -q "^${svc}/"; then
+                    TARGET_LIST="${TARGET_LIST} ${svc}"
+                  fi
+                done
+                if echo "$CHANGED_FILES" | grep -q "^pom\.xml$"; then
+                  TARGET_LIST="$ALL"
+                fi
+                TARGET_LIST=$(echo "$TARGET_LIST" | xargs || true)
+              fi
+              echo "Detected services to process: '${TARGET_LIST:-NONE}'"
+              echo "##vso[task.setvariable variable=TARGET_LIST;isOutput=true]${TARGET_LIST}"
+            name: detect
+
+      - job: RunCI
+        dependsOn: DetectServices
+        variables:
+          TARGET_LIST: $[ dependencies.DetectServices.outputs['detect.TARGET_LIST'] ]
         steps:
           - task: JavaToolInstaller@0
             inputs:
               versionSpec: '17'
               jdkArchitectureOption: 'x64'
               jdkSourceOption: 'PreInstalled'
-          - bash: |
-              chmod +x mvnw
-              ./mvnw clean verify jacoco:report --batch-mode
-            displayName: 'Maven Verify & 80% Coverage Gate'
-          - task: PublishTestResults@2
-            condition: always()
-            inputs:
-              testResultsFormat: 'JUnit'
-              testResultsFiles: '**/target/surefire-reports/TEST-*.xml'
-          - task: PublishPipelineArtifact@1
-            inputs:
-              targetPath: '$(Build.SourcesDirectory)'
-              artifact: 'maven-targets'
-            condition: ne(variables['Build.Reason'], 'PullRequest')
-
-      - job: FrontendAndHelmValidation
-        displayName: 'Angular 17 Prod Build & Helm Lint'
-        steps:
           - task: NodeTool@0
             inputs:
               versionSpec: '20.x'
           - bash: |
-              cd frontend
-              npm ci --prefer-offline --no-audit
-              NG_CLI_ANALYTICS=false npm run build -- --configuration production
-            displayName: 'Build Angular Production Bundle'
-          - task: HelmInstaller@1
-            inputs:
-              helmVersionToInstall: '3.14.0'
-          - bash: |
-              helm lint $(HELM_CHART_PATH)
-              helm template smarthire $(HELM_CHART_PATH) -f $(HELM_CHART_PATH)/values-prod.yaml > /dev/null
-            displayName: 'Helm Lint & Template Dry-Run'
+              set -euo pipefail
+              BACKEND=""
+              RUN_FE=false
+              for svc in $TARGET_LIST; do
+                if [ "$svc" = "frontend" ]; then RUN_FE=true; else BACKEND="${BACKEND:+$BACKEND,}$svc"; fi
+              done
+              if [ -n "$BACKEND" ]; then
+                chmod +x mvnw
+                ./mvnw clean verify -pl "$BACKEND" -am --batch-mode
+              fi
+              if [ "$RUN_FE" = true ]; then
+                cd frontend && npm ci --prefer-offline --no-audit && NG_CLI_ANALYTICS=false npm run build -- --configuration production && cd ..
+              fi
+              helm lint infrastructure/kubernetes/helm/smarthire-platform
+              helm lint infrastructure/kubernetes/helm/smarthire-service
+            displayName: 'Verify Changed Services & Helm Charts'
 
-  # ----------------------------------------------------------------------------
-  # STAGE 2: Build & Push 9 Container Images to Azure Container Registry (ACR)
-  # ----------------------------------------------------------------------------
-  - stage: Push_To_ACR
-    displayName: '2. Package & Push Images to ACR'
-    dependsOn: Build_And_Test
+  - stage: Push_Changed_ACR
+    displayName: '2. Package & Push Changed Services to ACR'
+    dependsOn: Detect_And_Test
     condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
     jobs:
-      - job: BuildPushImages
-        displayName: 'Build & Push All 9 Microservice + Frontend Images'
+      - job: BuildPush
+        variables:
+          TARGET_LIST: $[ stageDependencies.Detect_And_Test.DetectServices.outputs['detect.TARGET_LIST'] ]
         steps:
           - task: JavaToolInstaller@0
             inputs:
               versionSpec: '17'
               jdkArchitectureOption: 'x64'
               jdkSourceOption: 'PreInstalled'
-          - bash: |
-              chmod +x mvnw
-              ./mvnw clean package -DskipTests --batch-mode
-            displayName: 'Package Executable Boot JARs'
           - task: AzureCLI@2
-            displayName: 'ACR Login & Build/Push All 9 Images'
             inputs:
               azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
               scriptType: 'bash'
               scriptLocation: 'inlineScript'
               inlineScript: |
                 set -euo pipefail
+                [ -z "${TARGET_LIST:-}" ] && echo "No service code changes to push." && exit 0
+                BACKEND=""
+                for svc in $TARGET_LIST; do
+                  [ "$svc" != "frontend" ] && BACKEND="${BACKEND:+$BACKEND,}$svc"
+                done
+                if [ -n "$BACKEND" ]; then
+                  chmod +x mvnw
+                  ./mvnw clean package -DskipTests -pl "$BACKEND" -am --batch-mode
+                fi
                 az acr login --name "$(ACR_NAME)"
-                SERVICES=(api-gateway auth-service job-service candidate-service pipeline-service notification-service search-service ai-service frontend)
-                for svc in "${SERVICES[@]}"; do
+                for svc in $TARGET_LIST; do
                   IMG="$(ACR_LOGIN_SERVER)/smarthire/${svc}:$(IMAGE_TAG)"
-                  echo "Building & pushing $IMG"
                   docker build -t "$IMG" "./${svc}"
                   docker push "$IMG"
                 done
 
-  # ----------------------------------------------------------------------------
-  # STAGE 3: Deploy to DEV (branch: develop) -> dev.smarthire.finbudi.com
-  # ----------------------------------------------------------------------------
-  - stage: Deploy_Dev
-    displayName: '3. Deploy DEV (dev.smarthire.finbudi.com)'
-    dependsOn: Push_To_ACR
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/develop'))
-    jobs:
-      - deployment: DeployDevAKS
-        environment: 'smarthire-dev'
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
-                - task: AzureCLI@2
-                  displayName: 'Helm Deploy Dev to AKS'
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    scriptType: 'bash'
-                    scriptLocation: 'inlineScript'
-                    inlineScript: |
-                      set -euo pipefail
-                      az aks get-credentials -g "$(AZURE_RESOURCE_GROUP)" -n "$(AKS_CLUSTER_NAME)" --overwrite-existing
-                      kubectl create namespace smarthire-dev --dry-run=client -o yaml | kubectl apply -f -
-                      helm upgrade --install smarthire $(HELM_CHART_PATH) \
-                        -n smarthire-dev \
-                        -f $(HELM_CHART_PATH)/values-dev.yaml \
-                        --set image.registry="$(ACR_LOGIN_SERVER)/smarthire" \
-                        --set image.tag="$(IMAGE_TAG)" \
-                        --set azureKeyVault.enabled=true \
-                        --set azureKeyVault.keyVaultName="$(KEY_VAULT_NAME)" \
-                        --set azureKeyVault.tenantId="$(TENANT_ID)" \
-                        --set azureKeyVault.clientId="$(AKS_KV_CLIENT_ID)" \
-                        --wait --timeout 8m
-                      kubectl rollout status deployment/api-gateway -n smarthire-dev --timeout=180s
-
-  # ----------------------------------------------------------------------------
-  # STAGE 4: Deploy to QA (branch: qa) -> qa.smarthire.finbudi.com
-  # ----------------------------------------------------------------------------
-  - stage: Deploy_QA
-    displayName: '4. Deploy QA & Run Smoke Checks (qa.smarthire.finbudi.com)'
-    dependsOn: Push_To_ACR
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/qa'))
-    jobs:
-      - deployment: DeployQAAKS
-        environment: 'smarthire-qa'
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
-                - task: AzureCLI@2
-                  displayName: 'Helm Deploy QA & Smoke Verify'
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    scriptType: 'bash'
-                    scriptLocation: 'inlineScript'
-                    inlineScript: |
-                      set -euo pipefail
-                      az aks get-credentials -g "$(AZURE_RESOURCE_GROUP)" -n "$(AKS_CLUSTER_NAME)" --overwrite-existing
-                      kubectl create namespace smarthire-qa --dry-run=client -o yaml | kubectl apply -f -
-                      helm upgrade --install smarthire $(HELM_CHART_PATH) \
-                        -n smarthire-qa \
-                        -f $(HELM_CHART_PATH)/values-qa.yaml \
-                        --set image.registry="$(ACR_LOGIN_SERVER)/smarthire" \
-                        --set image.tag="$(IMAGE_TAG)" \
-                        --set azureKeyVault.enabled=true \
-                        --set azureKeyVault.keyVaultName="$(KEY_VAULT_NAME)" \
-                        --set azureKeyVault.tenantId="$(TENANT_ID)" \
-                        --set azureKeyVault.clientId="$(AKS_KV_CLIENT_ID)" \
-                        --wait --timeout 8m
-                      kubectl rollout status deployment/api-gateway -n smarthire-qa --timeout=180s
-                      curl -fsSL https://qa.smarthire.finbudi.com/api/jobs >/dev/null || echo "Verify DNS before enforcing external smoke curl"
-
-  # ----------------------------------------------------------------------------
-  # STAGE 5: Deploy to PRE-PROD (branch: preprod) -> preprod.smarthire.finbudi.com
-  # ----------------------------------------------------------------------------
-  - stage: Deploy_PreProd
-    displayName: '5. Deploy PRE-PROD (preprod.smarthire.finbudi.com)'
-    dependsOn: Push_To_ACR
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/preprod'))
-    jobs:
-      - deployment: DeployPreProdAKS
-        environment: 'smarthire-preprod'
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
-                - task: AzureCLI@2
-                  displayName: 'Helm Deploy Pre-Prod'
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    scriptType: 'bash'
-                    scriptLocation: 'inlineScript'
-                    inlineScript: |
-                      set -euo pipefail
-                      az aks get-credentials -g "$(AZURE_RESOURCE_GROUP)" -n "$(AKS_CLUSTER_NAME)" --overwrite-existing
-                      kubectl create namespace smarthire-preprod --dry-run=client -o yaml | kubectl apply -f -
-                      helm upgrade --install smarthire $(HELM_CHART_PATH) \
-                        -n smarthire-preprod \
-                        -f $(HELM_CHART_PATH)/values-preprod.yaml \
-                        --set image.registry="$(ACR_LOGIN_SERVER)/smarthire" \
-                        --set image.tag="$(IMAGE_TAG)" \
-                        --set azureKeyVault.enabled=true \
-                        --set azureKeyVault.keyVaultName="$(KEY_VAULT_NAME)" \
-                        --set azureKeyVault.tenantId="$(TENANT_ID)" \
-                        --set azureKeyVault.clientId="$(AKS_KV_CLIENT_ID)" \
-                        --wait --timeout 10m
-                      kubectl rollout status deployment/api-gateway -n smarthire-preprod --timeout=180s
-
-  # ----------------------------------------------------------------------------
-  # STAGE 6: Deploy to PROD (branch: main, Configure Approval in Env) -> smarthire.finbudi.com
-  # ----------------------------------------------------------------------------
-  - stage: Deploy_Prod
-    displayName: '6. Deploy PROD (smarthire.finbudi.com)'
-    dependsOn: Push_To_ACR
-    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
-    jobs:
-      - deployment: DeployProdAKS
-        environment: 'smarthire-prod'
-        strategy:
-          runOnce:
-            deploy:
-              steps:
-                - checkout: self
-                - task: AzureCLI@2
-                  displayName: 'Helm Deploy Production to AKS'
-                  inputs:
-                    azureSubscription: '$(AZURE_SERVICE_CONNECTION)'
-                    scriptType: 'bash'
-                    scriptLocation: 'inlineScript'
-                    inlineScript: |
-                      set -euo pipefail
-                      az aks get-credentials -g "$(AZURE_RESOURCE_GROUP)" -n "$(AKS_CLUSTER_NAME)" --overwrite-existing
-                      kubectl create namespace smarthire-prod --dry-run=client -o yaml | kubectl apply -f -
-                      helm upgrade --install smarthire $(HELM_CHART_PATH) \
-                        -n smarthire-prod \
-                        -f $(HELM_CHART_PATH)/values-prod.yaml \
-                        --set image.registry="$(ACR_LOGIN_SERVER)/smarthire" \
-                        --set image.tag="$(IMAGE_TAG)" \
-                        --set azureKeyVault.enabled=true \
-                        --set azureKeyVault.keyVaultName="$(KEY_VAULT_NAME)" \
-                        --set azureKeyVault.tenantId="$(TENANT_ID)" \
-                        --set azureKeyVault.clientId="$(AKS_KV_CLIENT_ID)" \
-                        --wait --timeout 10m
-                      for svc in api-gateway auth-service job-service candidate-service pipeline-service notification-service search-service ai-service frontend; do
-                        kubectl rollout status deployment/${svc} -n smarthire-prod --timeout=180s
-                      done
+  - template: .azure/templates/deploy-changed-stage.yml
+    parameters: { envName: dev, branchName: develop, deployPlatform: '${{ parameters.deployPlatform }}' }
+  - template: .azure/templates/deploy-changed-stage.yml
+    parameters: { envName: qa, branchName: qa, deployPlatform: '${{ parameters.deployPlatform }}' }
+  - template: .azure/templates/deploy-changed-stage.yml
+    parameters: { envName: preprod, branchName: preprod, deployPlatform: '${{ parameters.deployPlatform }}' }
+  - template: .azure/templates/deploy-changed-stage.yml
+    parameters: { envName: prod, branchName: main, deployPlatform: '${{ parameters.deployPlatform }}' }

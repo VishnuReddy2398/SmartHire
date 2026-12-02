@@ -1,0 +1,34 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: smarthire-config
+  labels:
+    {{- include "smarthire-platform.labels" . | nindent 4 }}
+data:
+  SPRING_PROFILES_ACTIVE: {{ .Values.config.springProfiles | quote }}
+  POSTGRES_HOST: {{ .Values.config.postgresHost | quote }}
+  POSTGRES_PORT: {{ .Values.config.postgresPort | quote }}
+  POSTGRES_USER: {{ .Values.config.postgresUser | quote }}
+  KAFKA_BOOTSTRAP_SERVERS: {{ .Values.config.kafkaBootstrapServers | quote }}
+  RABBITMQ_HOST: {{ .Values.config.rabbitmqHost | quote }}
+  RABBITMQ_PORT: {{ .Values.config.rabbitmqPort | quote }}
+  RABBITMQ_USERNAME: {{ .Values.config.rabbitmqUsername | quote }}
+  RABBITMQ_VHOST: {{ .Values.config.rabbitmqVhost | quote }}
+  REDIS_HOST: {{ .Values.config.redisHost | quote }}
+  REDIS_PORT: {{ .Values.config.redisPort | quote }}
+  ELASTICSEARCH_HOST: {{ .Values.config.elasticsearchHost | quote }}
+  ELASTICSEARCH_PORT: {{ .Values.config.elasticsearchPort | quote }}
+  ELASTICSEARCH_URIS: {{ .Values.config.elasticsearchUris | quote }}
+  RESUME_STORAGE_DIR: {{ .Values.config.resumeStorageDir | quote }}
+  CORS_ALLOWED_ORIGINS: {{ .Values.config.corsAllowedOrigins | quote }}
+  AUTH_SERVICE_HOST: {{ .Values.config.authServiceHost | quote }}
+  JOB_SERVICE_HOST: {{ .Values.config.jobServiceHost | quote }}
+  CANDIDATE_SERVICE_HOST: {{ .Values.config.candidateServiceHost | quote }}
+  PIPELINE_SERVICE_HOST: {{ .Values.config.pipelineServiceHost | quote }}
+  NOTIFICATION_SERVICE_HOST: {{ .Values.config.notificationServiceHost | quote }}
+  SEARCH_SERVICE_HOST: {{ .Values.config.searchServiceHost | quote }}
+  AI_SERVICE_HOST: {{ .Values.config.aiServiceHost | quote }}
+  SEARCH_SERVICE_URL: {{ printf "http://%s:8086" .Values.config.searchServiceHost | quote }}
+  JOB_SERVICE_URL: {{ printf "http://%s:8082" .Values.config.jobServiceHost | quote }}
+  CANDIDATE_SERVICE_URL: {{ printf "http://%s:8083" .Values.config.candidateServiceHost | quote }}
+  JWT_ISSUER: {{ .Values.config.jwtIssuer | quote }}

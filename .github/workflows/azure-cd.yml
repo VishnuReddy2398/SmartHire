@@ -1,97 +1,152 @@
-name: SmartHire Azure Multi-Stage CD (Dev / QA / Pre-Prod / Prod)
+name: SmartHire Per-Service Azure CD (Dev / QA / Pre-Prod / Prod)
 
 on:
   push:
     branches: [ develop, qa, preprod, main ]
+  workflow_dispatch:
+    inputs:
+      target_service:
+        description: 'Service to deploy (changed-only, all, or single service name)'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - changed-only
+          - api-gateway
+          - auth-service
+          - job-service
+          - candidate-service
+          - pipeline-service
+          - notification-service
+          - search-service
+          - ai-service
+          - frontend
+      deploy_platform:
+        description: 'Deploy shared platform chart (ConfigMap, Key Vault CSI, Ingress, PVC)'
+        required: true
+        default: false
+        type: boolean
 
 permissions:
   id-token: write
   contents: read
 
-env:
-  HELM_CHART_PATH: infrastructure/kubernetes/helm/smarthire
-
 jobs:
-  ci-build-and-push-acr:
-    name: Build, Verify 80%+ Coverage & Push to ACR
+  detect-changes:
+    name: Detect Services to Deploy
     runs-on: ubuntu-latest
     outputs:
-      image_tag: ${{ github.sha }}
+      services_json: ${{ steps.detect.outputs.services_json }}
+      deploy_platform: ${{ steps.detect.outputs.deploy_platform }}
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: 'maven'
+          fetch-depth: 2
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Maven Verify (Tests + 80% JaCoCo Gate) & Package JARs
+      - id: detect
         run: |
-          chmod +x mvnw
-          ./mvnw clean verify --batch-mode
+          ALL="api-gateway auth-service job-service candidate-service pipeline-service notification-service search-service ai-service frontend"
+          INPUT_SVC="${{ github.event.inputs.target_service || 'changed-only' }}"
+          CHANGED=$(git diff --name-only HEAD~1 HEAD 2>/dev/null || echo "")
 
-      - name: Frontend Production Build
-        working-directory: frontend
-        run: |
-          npm ci --prefer-offline --no-audit
-          NG_CLI_ANALYTICS=false npm run build -- --configuration production
+          if [ "$INPUT_SVC" = "all" ]; then
+            LIST="$ALL"
+          elif [ "$INPUT_SVC" != "changed-only" ]; then
+            LIST="$INPUT_SVC"
+          else
+            LIST=""
+            for svc in $ALL; do
+              if echo "$CHANGED" | grep -q "^${svc}/"; then LIST="$LIST $svc"; fi
+            done
+            if echo "$CHANGED" | grep -q "^pom\.xml$"; then LIST="$ALL"; fi
+          fi
 
-      - name: Azure Login & Push All 9 Images to ACR
-        uses: azure/login@v2
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          PLATFORM="${{ github.event.inputs.deploy_platform || 'false' }}"
+          if echo "$CHANGED" | grep -q "^infrastructure/kubernetes/helm/smarthire-platform/"; then
+            PLATFORM="true"
+          fi
 
-      - name: Build & Push Images to ACR
-        run: |
-          az acr login --name "${{ vars.ACR_NAME }}"
-          TAG="${{ github.sha }}"
-          for svc in api-gateway auth-service job-service candidate-service pipeline-service notification-service search-service ai-service frontend; do
-            IMG="${{ vars.ACR_LOGIN_SERVER }}/smarthire/${svc}:${TAG}"
-            docker build -t "$IMG" "./${svc}"
-            docker push "$IMG"
-          done
+          JSON=$(python3 -c 'import sys, json; print(json.dumps(sys.argv[1].split()))' "$LIST")
+          echo "services_json=$JSON" >> "$GITHUB_OUTPUT"
+          echo "deploy_platform=$PLATFORM" >> "$GITHUB_OUTPUT"
 
-  deploy:
-    name: Deploy to AKS Environment
-    needs: ci-build-and-push-acr
+  deploy-platform:
+    name: Deploy Shared Platform Chart
+    needs: detect-changes
+    if: needs.detect-changes.outputs.deploy_platform == 'true'
     runs-on: ubuntu-latest
     environment: ${{ github.ref_name == 'main' && 'prod' || github.ref_name == 'preprod' && 'preprod' || github.ref_name == 'qa' && 'qa' || 'dev' }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: azure/setup-helm@v4
+        with: { version: 'v3.14.0' }
+      - uses: azure/login@v2
         with:
-          version: 'v3.14.0'
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - run: |
+          ENV_NAME="${{ github.ref_name == 'main' && 'prod' || github.ref_name == 'preprod' && 'preprod' || github.ref_name == 'qa' && 'qa' || 'dev' }}"
+          NS="smarthire-${ENV_NAME}"
+          CHART="infrastructure/kubernetes/helm/smarthire-platform"
+          az aks get-credentials -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "${{ vars.AKS_CLUSTER_NAME }}" --overwrite-existing
+          kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+          helm upgrade --install smarthire-platform "$CHART" -n "$NS" -f "${CHART}/values-${ENV_NAME}.yaml" \
+            --set azureKeyVault.enabled=true \
+            --set azureKeyVault.keyVaultName="${{ vars.KEY_VAULT_NAME }}" \
+            --set azureKeyVault.tenantId="${{ vars.AZURE_TENANT_ID }}" \
+            --set azureKeyVault.clientId="${{ vars.AKS_KV_CLIENT_ID }}" \
+            --wait --timeout 5m
+
+  build-and-deploy-service:
+    name: Independent Deploy (${{ matrix.service }})
+    needs: [detect-changes]
+    if: needs.detect-changes.outputs.services_json != '[]'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJson(needs.detect-changes.outputs.services_json) }}
+    environment: ${{ github.ref_name == 'main' && 'prod' || github.ref_name == 'preprod' && 'preprod' || github.ref_name == 'qa' && 'qa' || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        if: matrix.service != 'frontend'
+        with: { java-version: '17', distribution: 'temurin', cache: 'maven' }
+      - uses: actions/setup-node@v4
+        if: matrix.service == 'frontend'
+        with: { node-version: '20', cache: 'npm', cache-dependency-path: frontend/package-lock.json }
+      - uses: azure/setup-helm@v4
+        with: { version: 'v3.14.0' }
+
+      - name: Test & Package ${{ matrix.service }}
+        run: |
+          if [ "${{ matrix.service }}" = "frontend" ]; then
+            cd frontend && npm ci --prefer-offline --no-audit && NG_CLI_ANALYTICS=false npm run build -- --configuration production
+          else
+            chmod +x mvnw && ./mvnw clean verify -pl "${{ matrix.service }}" -am --batch-mode && ./mvnw package -DskipTests -pl "${{ matrix.service }}" -am --batch-mode
+          fi
 
       - uses: azure/login@v2
         with:
           creds: ${{ secrets.AZURE_CREDENTIALS }}
 
-      - name: Deploy Helm Release to AKS
+      - name: Push ${{ matrix.service }} to ACR & Independent Helm Rollout
         run: |
-          BRANCH="${{ github.ref_name }}"
-          ENV_NAME="dev"
-          [ "$BRANCH" = "qa" ] && ENV_NAME="qa"
-          [ "$BRANCH" = "preprod" ] && ENV_NAME="preprod"
-          [ "$BRANCH" = "main" ] && ENV_NAME="prod"
+          az acr login --name "${{ vars.ACR_NAME }}"
+          IMG="${{ vars.ACR_LOGIN_SERVER }}/smarthire/${{ matrix.service }}:${{ github.sha }}"
+          docker build -t "$IMG" "./${{ matrix.service }}"
+          docker push "$IMG"
 
+          ENV_NAME="${{ github.ref_name == 'main' && 'prod' || github.ref_name == 'preprod' && 'preprod' || github.ref_name == 'qa' && 'qa' || 'dev' }}"
+          NS="smarthire-${ENV_NAME}"
           az aks get-credentials -g "${{ vars.AZURE_RESOURCE_GROUP }}" -n "${{ vars.AKS_CLUSTER_NAME }}" --overwrite-existing
-          kubectl create namespace "smarthire-${ENV_NAME}" --dry-run=client -o yaml | kubectl apply -f -
-          helm upgrade --install smarthire "$HELM_CHART_PATH" \
-            -n "smarthire-${ENV_NAME}" \
-            -f "${HELM_CHART_PATH}/values-${ENV_NAME}.yaml" \
+          kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f -
+          helm upgrade --install "${{ matrix.service }}" infrastructure/kubernetes/helm/smarthire-service \
+            -n "$NS" \
+            -f "${{ matrix.service }}/helm-values.yaml" \
+            --set global.environment="$ENV_NAME" \
             --set image.registry="${{ vars.ACR_LOGIN_SERVER }}/smarthire" \
-            --set image.tag="${{ needs.ci-build-and-push-acr.outputs.image_tag }}" \
+            --set image.tag="${{ github.sha }}" \
             --set azureKeyVault.enabled=true \
-            --set azureKeyVault.keyVaultName="${{ vars.KEY_VAULT_NAME }}" \
-            --set azureKeyVault.tenantId="${{ vars.AZURE_TENANT_ID }}" \
-            --set azureKeyVault.clientId="${{ vars.AKS_KV_CLIENT_ID }}" \
-            --wait --timeout 10m
-          kubectl rollout status deployment/api-gateway -n "smarthire-${ENV_NAME}" --timeout=180s
+            --wait --timeout 6m
+          kubectl rollout status "deployment/${{ matrix.service }}" -n "$NS" --timeout=180s

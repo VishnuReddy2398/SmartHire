@@ -1,0 +1,12 @@
+global:
+  environment: prod
+  domain: smarthire.finbudi.com
+  tls:
+    enabled: true
+    secretName: smarthire-prod-tls
+
+persistence:
+  size: 20Gi
+
+config:
+  corsAllowedOrigins: "https://smarthire.finbudi.com"

@@ -1,0 +1,23 @@
+serviceName: auth-service
+port: 8081
+servicePort: 8081
+isFrontend: false
+needsResumePvc: false
+
+requiredSecrets:
+  - JWT_SECRET
+  - POSTGRES_PASSWORD
+  - REDIS_PASSWORD
+
+networkPolicy:
+  enabled: true
+  allowedFrom:
+    - api-gateway
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

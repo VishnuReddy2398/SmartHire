@@ -1,0 +1,6 @@
+apiVersion: v2
+name: smarthire-platform
+description: Shared SmartHire platform resources (ConfigMap, Key Vault CSI, PVC, Ingress, DB Init)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"

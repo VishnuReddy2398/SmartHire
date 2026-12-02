@@ -1,0 +1,45 @@
+global:
+  environment: prod
+
+serviceName: app-service
+port: 8080
+servicePort: 8080
+isFrontend: false
+needsResumePvc: false
+resumeStorageDir: "/var/smarthire/uploads"
+persistenceEnabled: true
+
+image:
+  registry: ghcr.io/smarthire
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+azureKeyVault:
+  enabled: false
+
+requiredSecrets:
+  - JWT_SECRET
+
+extraEnv: {}
+
+networkPolicy:
+  enabled: false
+  allowedFrom:
+    - api-gateway
+    - ai-service
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 75

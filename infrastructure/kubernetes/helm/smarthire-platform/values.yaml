@@ -1,0 +1,73 @@
+global:
+  environment: prod
+  domain: smarthire.finbudi.com
+  tls:
+    enabled: true
+    secretName: smarthire-prod-tls
+
+persistence:
+  enabled: true
+  accessMode: ReadWriteMany
+  storageClassName: "azurefile-csi"
+  size: 10Gi
+
+azureKeyVault:
+  enabled: false
+  keyVaultName: ""
+  tenantId: ""
+  clientId: ""
+
+dependencies:
+  postgresInit:
+    enabled: false
+
+config:
+  springProfiles: prod
+  jwtIssuer: "http://auth-service:8081"
+  postgresHost: "postgres-service"
+  postgresPort: "5432"
+  postgresUser: "smarthire"
+  kafkaBootstrapServers: "kafka-service:9092"
+  rabbitmqHost: "rabbitmq-service"
+  rabbitmqPort: "5672"
+  rabbitmqUsername: "smarthire"
+  rabbitmqVhost: "/smarthire"
+  redisHost: "redis-service"
+  redisPort: "6379"
+  elasticsearchHost: "elasticsearch-service"
+  elasticsearchPort: "9200"
+  elasticsearchUris: "http://elasticsearch-service:9200"
+  resumeStorageDir: "/var/smarthire/uploads"
+  corsAllowedOrigins: "https://smarthire.finbudi.com"
+  aiProvider: "auto"
+  aiModel: "gemini-2.5-flash"
+  localLlmBaseUrl: ""
+  ollamaModel: "llama3.2"
+  authServiceHost: "auth-service"
+  jobServiceHost: "job-service"
+  candidateServiceHost: "candidate-service"
+  pipelineServiceHost: "pipeline-service"
+  notificationServiceHost: "notification-service"
+  searchServiceHost: "search-service"
+  aiServiceHost: "ai-service"
+
+secrets:
+  postgresPassword: "CHANGE_ME_IN_PROD"
+  redisPassword: "CHANGE_ME_IN_PROD"
+  rabbitmqPassword: "CHANGE_ME_IN_PROD"
+  jwtSecret: "CHANGE_ME_256_BIT_PRODUCTION_SECRET_KEY_MINIMUM_32_CHARS"
+  openaiApiKey: ""
+  geminiApiKey: ""
+  openrouterApiKey: ""
+  localLlmApiKey: ""
+  mailUsername: ""
+  mailPassword: ""
+
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/proxy-body-size: "12m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"

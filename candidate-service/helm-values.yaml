@@ -1,0 +1,23 @@
+serviceName: candidate-service
+port: 8083
+servicePort: 8083
+isFrontend: false
+needsResumePvc: true
+
+requiredSecrets:
+  - JWT_SECRET
+  - POSTGRES_PASSWORD
+
+networkPolicy:
+  enabled: true
+  allowedFrom:
+    - api-gateway
+    - ai-service
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 512Mi

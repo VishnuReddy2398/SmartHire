@@ -1,0 +1,42 @@
+# ==============================================================================
+# Shared Platform Helm Pipeline (ConfigMap, Key Vault CSI, PVC, Ingress)
+# Triggers ONLY when shared Kubernetes/Helm/platform files change.
+# ==============================================================================
+trigger:
+  branches:
+    include: [ develop, qa, preprod, main ]
+  paths:
+    include:
+      - infrastructure/kubernetes/helm/smarthire-platform/**
+      - infrastructure/kubernetes/cert-manager-issuer.yaml
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  - group: smarthire-azure-vars
+
+stages:
+  - stage: Validate_Platform_Helm
+    displayName: '1. Lint & Render Platform Chart'
+    jobs:
+      - job: Lint
+        steps:
+          - task: HelmInstaller@1
+            inputs:
+              helmVersionToInstall: '3.14.0'
+          - bash: |
+              CHART=infrastructure/kubernetes/helm/smarthire-platform
+              helm lint "$CHART"
+              for env in dev qa preprod prod; do
+                helm template smarthire-platform "$CHART" -f "$CHART/values-${env}.yaml" --set azureKeyVault.enabled=true --set azureKeyVault.keyVaultName=kv --set azureKeyVault.tenantId=t --set azureKeyVault.clientId=c > /dev/null
+              done
+
+  - template: ../.azure/templates/deploy-platform-stage.yml
+    parameters: { envName: dev, branchName: develop }
+  - template: ../.azure/templates/deploy-platform-stage.yml
+    parameters: { envName: qa, branchName: qa }
+  - template: ../.azure/templates/deploy-platform-stage.yml
+    parameters: { envName: preprod, branchName: preprod }
+  - template: ../.azure/templates/deploy-platform-stage.yml
+    parameters: { envName: prod, branchName: main }
