@@ -193,17 +193,30 @@ resource "azurerm_network_security_group" "ingress_nsg" {
   }
 }
 
-# NSG 4B: AKS Nodes Subnet Firewall (Allows internal VNet traffic to microservice ports 8080-8087 + LB)
+# NSG 4B: AKS Nodes Subnet Firewall (Allows Internet 80/443 to Ingress LB + internal VNet traffic to ports 8080-8087)
 resource "azurerm_network_security_group" "aks_nsg" {
   name                = "nsg-aks-${local.prefix}"
   location            = azurerm_resource_group.rg.location
   resource_group_name = azurerm_resource_group.rg.name
   tags                = local.tags
 
-  # Priority 100: Only traffic from inside our VirtualNetwork can reach HTTP/HTTPS and Spring Boot ports 8080-8087
+  # Priority 100: Allow HTTPS (443) and HTTP (80, Let's Encrypt ACME HTTP-01) from Internet to Ingress LoadBalancer IP
+  security_rule {
+    name                       = "AllowIngressWebFromInternet"
+    priority                   = 100
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_ranges    = ["80", "443"]
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
+
+  # Priority 110: Only traffic from inside our VirtualNetwork can reach internal Spring Boot ports 8080-8087
   security_rule {
     name                       = "AllowFromIngressAndVNet"
-    priority                   = 100
+    priority                   = 110
     direction                  = "Inbound"
     access                     = "Allow"
     protocol                   = "Tcp"
