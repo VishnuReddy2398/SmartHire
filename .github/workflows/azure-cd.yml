@@ -63,7 +63,7 @@ jobs:
           fi
 
           PLATFORM="${{ github.event.inputs.deploy_platform || 'false' }}"
-          if echo "$CHANGED" | grep -q "^infrastructure/kubernetes/helm/smarthire-platform/"; then
+          if echo "$CHANGED" | grep -qE "^(infrastructure/kubernetes/helm/smarthire-platform/|infrastructure/kubernetes/infra-dependencies\.yaml$)"; then
             PLATFORM="true"
           fi
 
@@ -96,11 +96,12 @@ jobs:
             --set azureKeyVault.tenantId="${{ vars.AZURE_TENANT_ID }}" \
             --set azureKeyVault.clientId="${{ vars.AKS_KV_CLIENT_ID }}" \
             --wait --timeout 5m
+          kubectl apply -f infrastructure/kubernetes/infra-dependencies.yaml -n "$NS"
 
   build-and-deploy-service:
     name: Independent Deploy (${{ matrix.service }})
-    needs: [detect-changes]
-    if: needs.detect-changes.outputs.services_json != '[]'
+    needs: [detect-changes, deploy-platform]
+    if: ${{ !cancelled() && needs.detect-changes.outputs.services_json != '[]' && (needs.deploy-platform.result == 'success' || needs.deploy-platform.result == 'skipped') }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

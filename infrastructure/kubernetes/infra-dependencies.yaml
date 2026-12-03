@@ -32,6 +32,12 @@ spec:
           configMap:
             name: postgres-init-scripts
             defaultMode: 0755
+        - name: akv-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: smarthire-akv-secrets
       containers:
         - name: postgres
           image: postgres:16-alpine
@@ -39,6 +45,9 @@ spec:
           volumeMounts:
             - name: init-scripts
               mountPath: /docker-entrypoint-initdb.d
+            - name: akv-secrets
+              mountPath: /mnt/secrets-store
+              readOnly: true
           env:
             - name: POSTGRES_USER
               value: "smarthire"
