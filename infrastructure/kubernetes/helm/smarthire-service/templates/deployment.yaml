@@ -93,20 +93,25 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- if not .Values.isFrontend }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: {{ .Values.port }}
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            failureThreshold: 24
           livenessProbe:
             httpGet:
               path: /actuator/health/liveness
               port: {{ .Values.port }}
-            initialDelaySeconds: 40
             periodSeconds: 15
-            failureThreshold: 3
+            failureThreshold: 4
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
               port: {{ .Values.port }}
-            initialDelaySeconds: 25
             periodSeconds: 10
-            failureThreshold: 3
+            failureThreshold: 6
           {{- else }}
           livenessProbe:
             httpGet:

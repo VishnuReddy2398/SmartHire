@@ -59,7 +59,7 @@ jobs:
             for svc in $ALL; do
               if echo "$CHANGED" | grep -q "^${svc}/"; then LIST="$LIST $svc"; fi
             done
-            if echo "$CHANGED" | grep -q "^pom\.xml$"; then LIST="$ALL"; fi
+            if echo "$CHANGED" | grep -qE "^(pom\.xml|infrastructure/kubernetes/helm/smarthire-service/)"; then LIST="$ALL"; fi
           fi
 
           PLATFORM="${{ github.event.inputs.deploy_platform || 'false' }}"
@@ -149,5 +149,5 @@ jobs:
             --set image.registry="${{ vars.ACR_LOGIN_SERVER }}/smarthire" \
             --set image.tag="${{ github.sha }}" \
             --set azureKeyVault.enabled=true \
-            --wait --timeout 6m
-          kubectl rollout status "deployment/${{ matrix.service }}" -n "$NS" --timeout=180s
+            --wait --timeout 8m
+          kubectl rollout status "deployment/${{ matrix.service }}" -n "$NS" --timeout=240s
